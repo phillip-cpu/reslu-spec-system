@@ -1,3 +1,4 @@
+import { isClosedJobReminder, loadClosedJobIndex } from "@/lib/closed-job-reminders";
 import { NextResponse } from "next/server";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { getUserRole } from "@/lib/auth";
@@ -66,6 +67,7 @@ export async function GET() {
   // sources GET /api/my-work aggregates, bucketed via the shared
   // bucketFor() helper) ----
   let myWorkDue = 0;
+  const closedJobs = await loadClosedJobIndex(supabase);
 
   // 1. Board tasks assigned to me.
   const { data: myAssignments } = await supabase
@@ -76,10 +78,11 @@ export async function GET() {
   if (myTaskIds.length > 0) {
     const { data: tasks } = await supabase
       .from("board_tasks")
-      .select("due_date")
+      .select("due_date,project_id")
       .in("id", myTaskIds)
       .is("deleted_at", null);
     for (const t of tasks ?? []) {
+      if (isClosedJobReminder(closedJobs, t)) continue;
       const bucket = bucketFor(t.due_date, today);
       if (bucket === "today" || bucket === "overdue") myWorkDue += 1;
     }
@@ -89,11 +92,12 @@ export async function GET() {
   if (isAdmin) {
     const { data: leads } = await supabase
       .from("leads")
-      .select("follow_up_date")
+      .select("id,project_id,follow_up_date")
       .is("deleted_at", null)
       .lte("follow_up_date", todayStr)
       .not("follow_up_date", "is", null);
     for (const l of leads ?? []) {
+      if (isClosedJobReminder(closedJobs, { project_id: l.project_id, lead_id: l.id })) continue;
       const bucket = bucketFor(l.follow_up_date, today);
       if (bucket === "today" || bucket === "overdue") myWorkDue += 1;
     }
@@ -102,10 +106,11 @@ export async function GET() {
   // 3. Diary drafts pending approval (bucketed on updated_at, same stand-in as GET /api/my-work).
   const { data: drafts } = await supabase
     .from("portal_updates")
-    .select("updated_at")
+    .select("updated_at,project_id")
     .eq("status", "pending_approval")
     .is("deleted_at", null);
   for (const d of drafts ?? []) {
+    if (isClosedJobReminder(closedJobs, d)) continue;
     const due = d.updated_at ? d.updated_at.slice(0, 10) : null;
     const bucket = bucketFor(due, today);
     if (bucket === "today" || bucket === "overdue") myWorkDue += 1;
@@ -114,17 +119,18 @@ export async function GET() {
   // 4. Trade-visit proposals awaiting response.
   const { data: proposals } = await supabase
     .from("trade_visits")
-    .select("proposed_start,updated_at")
+    .select("proposed_start,updated_at,project_id")
     .eq("status", "proposed_change")
     .is("deleted_at", null);
   for (const p of proposals ?? []) {
+    if (isClosedJobReminder(closedJobs, p)) continue;
     const due = p.proposed_start ?? (p.updated_at ? p.updated_at.slice(0, 10) : null);
     const bucket = bucketFor(due, today);
     if (bucket === "today" || bucket === "overdue") myWorkDue += 1;
   }
 
   // 5. Overdue client decisions (decision_needed_by past, still undecided).
-  const { count: overdueDecisionCount } = await supabase
+  const overdueDecisions = supabase
     .from("items")
     .select("id", { count: "exact", head: true })
     .is("deleted_at", null)
@@ -135,6 +141,10 @@ export async function GET() {
   // Every row this query matches is by definition in the past relative
   // to todayStr, so each one buckets to "overdue" — no need to fetch
   // rows just to run them through bucketFor().
+  if (closedJobs.projectIds.size > 0) {
+    overdueDecisions.not("project_id", "in", `(${[...closedJobs.projectIds].join(",")})`);
+  }
+  const { count: overdueDecisionCount } = await overdueDecisions;
   myWorkDue += overdueDecisionCount ?? 0;
 
   // 6. Office board tasks assigned to me (Phase 13), excluding standing
