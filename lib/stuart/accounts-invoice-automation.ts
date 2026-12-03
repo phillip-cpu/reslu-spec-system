@@ -1,4 +1,5 @@
 import { createServiceRoleClient } from "@/lib/supabase/server";
+import { STUDIO_RENOVATION_PROJECT_ID, studioOperatingExpense } from "@/lib/finance/studio-overhead-routing";
 import { ASSET_BUCKET, slugFilename } from "@/lib/storage";
 import { createStuartXeroDraftBill } from "@/lib/stuart/xero-draft-bills";
 import { inferSingleExpenseAccountCode } from "@/lib/stuart/account-code";
@@ -82,16 +83,22 @@ export async function processAccountsInvoice(emailId: string): Promise<{ outcome
     return { outcome: "manual_review", reason };
   }
 
-  const { data: existingRows } = await service.from("invoices").select("id,currency_code")
+  const { data: existingRows } = await service.from("invoices").select("id,currency_code,extracted")
     .eq("source_email_id", emailId).not("status", "in", "(rejected,voided)").order("created_at", { ascending: true }).limit(1);
   const existing = existingRows?.[0];
   let invoiceId = existing?.id as string | undefined;
   let currencyCode = normalizedCurrency(existing?.currency_code) ?? extractedCurrency;
+  let heldForCompanyReview = (existing?.extracted as JsonRecord | null)?.allocation_state === "studio_overhead_review";
   if (!invoiceId) {
     const { data: matches } = await service.from("email_entity_matches")
       .select("entity_id,confidence,status").eq("email_id", emailId).eq("entity_type", "project").eq("status", "matched").gte("confidence", 0.9);
     const projectIds = [...new Set((matches ?? []).map((m) => m.entity_id).filter(Boolean))] as string[];
-    const projectId = projectIds.length === 1 ? projectIds[0] : null;
+    const candidateProjectId = projectIds.length === 1 ? projectIds[0] : null;
+    const studioCategory = candidateProjectId === STUDIO_RENOVATION_PROJECT_ID
+      ? studioOperatingExpense(supplier, `${email.subject ?? ""} ${text(candidate?.line_hints)}`)
+      : null;
+    heldForCompanyReview = studioCategory !== null;
+    const projectId = heldForCompanyReview ? null : candidateProjectId;
 
     const { data: profile } = await service.from("profiles").select("id").eq("email", ACCOUNTS_MAILBOX).single();
     if (!profile) throw new Error("Stuart profile was not found");
@@ -107,7 +114,8 @@ export async function processAccountsInvoice(emailId: string): Promise<{ outcome
 
     const { data: invoice, error: insertError } = await service.from("invoices").insert({
       project_id: projectId,
-      expense_scope: projectId ? "project" : "unallocated",
+      expense_scope: studioCategory ? "company" : projectId ? "project" : "unallocated",
+      company_expense_category: studioCategory,
       supplier, invoice_number: invoiceNumber, invoice_date: invoiceDate,
       currency_code: extractedCurrency,
       amount_ex_gst: exGst, gst: gst ?? Math.round((total - exGst) * 100) / 100, total,
@@ -116,17 +124,25 @@ export async function processAccountsInvoice(emailId: string): Promise<{ outcome
       extracted: {
         ...candidate,
         automation: "accounts_mailbox",
-        allocation_state: projectId ? "project_matched" : "unallocated",
+        allocation_state: heldForCompanyReview ? "studio_overhead_review" : projectId ? "project_matched" : "unallocated",
         candidate_projects: projectIds,
         attachment_sha256: source.content_sha256,
       },
-      confidence_note: projectId
+      confidence_note: heldForCompanyReview
+        ? "Studio running cost staged in Company Expenses for review. No Xero draft was created."
+        : projectId
         ? "Automatically staged by Stuart from accounts@reslu.com.au with one high-confidence project match; Xero creation remains DRAFT-only."
         : "Verified supplier invoice staged without a job. It must be classified as project or company expense later; Xero creation remains DRAFT-only.",
     }).select("id").single();
     if (insertError || !invoice) throw new Error(insertError?.message ?? "Spec invoice could not be staged");
     invoiceId = invoice.id;
     currencyCode = extractedCurrency;
+  }
+
+  if (heldForCompanyReview) {
+    const reason = "Studio overhead is staged in Company Expenses for review, not on the renovation. No Xero draft was created.";
+    await recordFinding(emailId, "Studio running cost ready for review", reason, { supplier, spec_invoice_id: invoiceId });
+    return { outcome: "manual_review", invoice_id: invoiceId, reason };
   }
 
   if (!currencyCode) {
