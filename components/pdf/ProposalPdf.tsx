@@ -271,6 +271,8 @@ interface Props {
   /** "11 July 2026" — server-formatted, per house convention (SowPdf.tsx/InvoicePdf.tsx both format dates server-side). */
   coverDateLabel: string;
   signedDateLabel: string;
+  /** Admin-only fixed-total preview. This never alters the frozen construction version. */
+  clientSummary?: boolean;
 }
 
 /**
@@ -282,11 +284,13 @@ interface Props {
  * client page's own "Live preview" is plain HTML, not this component;
  * see app/proposal/[token]/page.tsx).
  */
-export function ProposalPdf({ proposal, residence, address, clientName, coverDateLabel, signedDateLabel }: Props) {
+export function ProposalPdf({ proposal, residence, address, clientName, coverDateLabel, signedDateLabel, clientSummary = false }: Props) {
   ensureFonts();
   const content = proposal.content;
   const sig = proposal.signature;
   const construction = content.kind === "construction";
+  const fixedPricePreview = clientSummary && construction && proposal.status === "draft" && !content.construction?.variation;
+  const milestoneRows = fixedPricePreview ? (content.construction?.payments ?? []).slice(1).filter((row) => row.amount_inc > 0 && !/unallocated|to be agreed|to be confirmed|placeholder/i.test(row.label)) : [];
   const proposalLabel = construction ? (content.construction?.variation ? "Construction Variation" : "Construction Proposal") : "Design Proposal";
 
   return (
@@ -305,6 +309,7 @@ export function ProposalPdf({ proposal, residence, address, clientName, coverDat
           <Text style={styles.coverResidence}>{residence}</Text>
           {address ? <Text style={styles.coverResidence}>{address}</Text> : null}
           <Text style={styles.coverDate}>{coverDateLabel}</Text>
+          {fixedPricePreview && <Text style={styles.coverDate}>Draft for review</Text>}
         </View>
       </Page>
 
@@ -328,6 +333,24 @@ export function ProposalPdf({ proposal, residence, address, clientName, coverDat
           </Text>
         ))}
 
+        {fixedPricePreview ? <>
+          <Text style={styles.sectionHeading} minPresenceAhead={32}>Scope of Works</Text>
+          <Text style={styles.paragraph}>The separate Scope of Works {content.construction?.sow_revision} describes the works included in this proposal. Any changes to the agreed scope will be confirmed in writing before proceeding.</Text>
+          <Text style={styles.sectionHeading} minPresenceAhead={32}>Deposit and payment milestones</Text>
+          {proposal.deposit_inc > 0 && <View style={styles.milestoneRow} wrap={false}>
+            <Text style={styles.milestoneLabel}>Deposit</Text>
+            <Text style={styles.milestoneAmount}>{formatMoney(proposal.deposit_inc)}</Text>
+          </View>}
+          {milestoneRows.map((row, i) => <View key={i} style={styles.milestoneRow} wrap={false}>
+            <Text style={styles.milestoneLabel}>{row.label}</Text>
+            <Text style={styles.milestoneAmount}>{formatMoney(row.amount_inc)}</Text>
+          </View>)}
+          {milestoneRows.length === 0 && <Text style={styles.paragraph}>Payment terms to be agreed.</Text>}
+          <View style={styles.grandTotalRow} wrap={false}>
+            <Text style={styles.grandTotalLabel}>Fixed construction price (incl. GST)</Text>
+            <Text style={styles.grandTotalValue}>{formatMoney(proposal.total_inc)}</Text>
+          </View>
+        </> : <>
         {/* Vision */}
         <Text style={styles.sectionHeading} minPresenceAhead={32}>
           Project Vision Alignment
@@ -481,6 +504,7 @@ export function ProposalPdf({ proposal, residence, address, clientName, coverDat
           )
         )}
 
+        </>}
         <View style={styles.footer} fixed>
           <Text style={styles.footerText}>{residence} · RESLU {proposalLabel}</Text>
           <Text style={styles.footerText} render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
