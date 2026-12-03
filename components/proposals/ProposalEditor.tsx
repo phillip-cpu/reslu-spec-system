@@ -232,8 +232,9 @@ export function ProposalEditor({ proposalId }: { proposalId: string }) {
         <a className={smallBtn} href={`/proposals/${content.construction.variation.accepted_proposal_id}`}>Accepted original →</a>
       </div>}
       <div className="flex flex-wrap gap-4">
-        <a className={smallBtn} href={`/proposal/${proposal.token}`} target="_blank" rel="noopener noreferrer">Preview client experience →</a>
-        <a className={smallBtn} href={`/api/proposals/${proposal.id}/pdf`} target="_blank" rel="noopener noreferrer">Preview PDF →</a>
+        {proposal.status === "draft" && !content.construction?.variation && <a className={smallBtn} href={`/api/proposals/${proposal.id}/pdf?view=client-summary`} target="_blank" rel="noopener noreferrer">Client proposal PDF (fixed total) →</a>}
+        <a className={smallBtn} href={`/proposal/${proposal.token}`} target="_blank" rel="noopener noreferrer">Detailed internal preview →</a>
+        <a className={smallBtn} href={`/api/proposals/${proposal.id}/pdf`} target="_blank" rel="noopener noreferrer">Detailed internal PDF →</a>
         <a className={smallBtn} href={`/projects/${proposal.project_id}/estimate`}>Back to estimate / generate revision</a>
         {content.construction?.previous_proposal_id && <a className={smallBtn} href={`/proposals/${content.construction.previous_proposal_id}`}>Previous version →</a>}
       </div>
