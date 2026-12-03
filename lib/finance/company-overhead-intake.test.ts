@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareCompanyOverheadIntake } from "./company-overhead-intake.ts";
+import { STUDIO_RENOVATION_PROJECT_ID, studioOperatingExpense } from "./studio-overhead-routing.ts";
 
 const nfs = {
   source_email_id: "aeb19c54-5fa9-4a1d-9f60-183d78ea7668",
@@ -53,4 +54,24 @@ test("blocks foreign currency from the AUD overhead path", () => {
 test("requires an authorised source mailbox and a PDF", () => {
   assert.equal(prepareCompanyOverheadIntake({ ...nfs, ingested_mailboxes: ["other@reslu.com.au"] }).eligible, false);
   assert.equal(prepareCompanyOverheadIntake({ ...nfs, attachment_mime: "image/png", attachment_filename: "invoice.png" }).eligible, false);
+});
+
+test("same address: Studio rent routes to company, Studio carpet remains project evidence", () => {
+  const bill = { ...nfs, matched_project_id: STUDIO_RENOVATION_PROJECT_ID, job_hints: "219 Sturt Street, Adelaide SA 5000", job_mentions: [] };
+  const rent = prepareCompanyOverheadIntake({ ...bill, supplier: "ADJOY Investments Pty Ltd", line_hints: "Rent and outgoings" });
+  assert.equal(rent.eligible && rent.intake.category, "rent");
+  assert.equal(rent.eligible && rent.intake.project_id, null);
+  const flooring = prepareCompanyOverheadIntake({ ...bill, supplier: "Terrace Floors + Furnishings", line_hints: "Office and utility carpet, supply and install" });
+  assert.equal(flooring.eligible, false);
+  assert.equal(prepareCompanyOverheadIntake({ ...bill, supplier: "ADJOY Investments Pty Ltd", job_hints: "Job #051" }).eligible, false);
+});
+
+test("operator bills are distinguished from trade works and mixed suppliers", () => {
+  assert.equal(studioOperatingExpense("Red Energy Pty Limited", "Electricity 219 Sturt Street"), "utilities");
+  assert.equal(studioOperatingExpense("Accounting Genie", "Bookkeeping"), "professional_fees");
+  assert.equal(studioOperatingExpense("Final Fix Electrical", "Electrical rough-in"), null);
+  assert.equal(studioOperatingExpense("Lava Cleaning Solutions", "Studio clean"), "other");
+  assert.equal(studioOperatingExpense("Lava Cleaning Solutions", "Builders studio clean"), null);
+  assert.equal(studioOperatingExpense("Google Australia", "Google Workspace software"), "software");
+  assert.equal(studioOperatingExpense("Google Australia", "Google Ads"), null);
 });

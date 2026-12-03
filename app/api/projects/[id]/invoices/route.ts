@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { STUDIO_RENOVATION_PROJECT_ID, studioOperatingExpense } from "@/lib/finance/studio-overhead-routing";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { getUserRole } from "@/lib/auth";
 import { ASSET_BUCKET, slugFilename } from "@/lib/storage";
@@ -348,6 +349,17 @@ export async function POST(
       return NextResponse.json({ error: "extracted must be an object" }, { status: 400 });
     }
     extracted = body.extracted as SupplierInvoiceExtracted;
+  }
+
+  if (source === "aria" && projectId === STUDIO_RENOVATION_PROJECT_ID) {
+    const category = studioOperatingExpense(supplier, requestedLines?.map((line) => line.description).join(" "));
+    if (category) {
+      return NextResponse.json({
+        error: "This operating expense belongs in Company Expenses, not Studio #050. Keep the original invoice in the company expense review flow.",
+        code: "studio_operating_expense",
+        company_expense_category: category,
+      }, { status: 422 });
+    }
   }
 
   const { data: duplicateInvoiceId, error: duplicateCheckError } = await supabase.rpc(

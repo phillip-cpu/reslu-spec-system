@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { STUDIO_RENOVATION_PROJECT_ID, studioOperatingExpense } from "./studio-overhead-routing";
 
 const INTAKE_MAILBOXES = new Set([
   "phillip@reslu.com.au",
@@ -140,7 +141,18 @@ export function prepareCompanyOverheadIntake(source: CompanyOverheadSource): Com
   if (source.triage_label !== "supplier_invoice") {
     return { eligible: false, reason: "The email is not classified as supplier_invoice." };
   }
-  if (hasExplicitProjectHint(source)) {
+  const studioCategory = studioOperatingExpense(source.supplier, [source.line_hints, source.subject].filter(Boolean).join(" "));
+  const isStudioAddress = (value: string) =>
+    /^(?:(?:reslu studio|reslu developments) )?219 sturt (?:street|st)(?: adelaide)?(?: sa)?(?: 5000)?$/.test(normalizedHint(value));
+  const projectEvidence = studioCategory
+    ? {
+        ...source,
+        matched_project_id: source.matched_project_id === STUDIO_RENOVATION_PROJECT_ID ? null : source.matched_project_id,
+        job_hints: source.job_hints && isStudioAddress(source.job_hints) ? null : source.job_hints,
+        job_mentions: source.job_mentions?.filter((hint) => !isStudioAddress(hint)),
+      }
+    : source;
+  if (hasExplicitProjectHint(projectEvidence)) {
     return { eligible: false, reason: "Explicit project evidence exists; use the project invoice workflow." };
   }
   if (!source.source_attachment_id || !source.attachment_filename || !/pdf/i.test(source.attachment_mime ?? source.attachment_filename)) {
@@ -173,7 +185,7 @@ export function prepareCompanyOverheadIntake(source: CompanyOverheadSource): Com
       total_minor: totalMinor,
       currency_code: "AUD",
       duplicate_key: companyOverheadDuplicateKey(supplier, invoiceDate, totalMinor),
-      category: categoryFor(source),
+      category: studioCategory ?? categoryFor(source),
       route_to: "accounts@reslu.com.au",
       frequency: "once",
       status: "draft",
