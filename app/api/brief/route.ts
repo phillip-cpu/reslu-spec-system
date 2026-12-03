@@ -1,3 +1,4 @@
+import { isClosedJobReminder, loadClosedJobIndex } from "@/lib/closed-job-reminders";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getUserRole } from "@/lib/auth";
@@ -53,7 +54,8 @@ export async function GET() {
   }
   const rows = (openRows ?? []) as DailyBriefItem[];
   const refreshedAt = new Date();
-  const rankedRows = rankMorningBriefItems(rows, refreshedAt);
+  const closedJobs = await loadClosedJobIndex(supabase);
+  const rankedRows = rankMorningBriefItems(rows.filter((row) => !isClosedJobReminder(closedJobs, row)), refreshedAt);
 
   const projectIds = [...new Set(rankedRows.map((r) => r.project_id).filter((id): id is string => !!id))];
   const { data: projects } = projectIds.length
