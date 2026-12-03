@@ -352,7 +352,7 @@ export async function POST(
   }
 
   if (source === "aria" && projectId === STUDIO_RENOVATION_PROJECT_ID) {
-    const category = studioOperatingExpense(supplier, requestedLines.map((line) => line.description).join(" "));
+    const category = studioOperatingExpense(supplier, requestedLines?.map((line) => line.description).join(" "));
     if (category) {
       return NextResponse.json({
         error: "This operating expense belongs in Company Expenses, not Studio #050. Keep the original invoice in the company expense review flow.",
