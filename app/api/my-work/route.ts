@@ -1,3 +1,4 @@
+import { isClosedJobReminder, loadClosedJobIndex } from "@/lib/closed-job-reminders";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getUserRole } from "@/lib/auth";
@@ -135,6 +136,7 @@ export async function GET() {
 
   const { userId, role } = info;
   const isAdmin = role === "admin";
+  const closedJobs = await loadClosedJobIndex(supabase);
   const items: MyWorkItem[] = [];
   const completedItems: MyWorkItem[] = [];
   const completedCutoffDate = new Date();
@@ -211,12 +213,13 @@ export async function GET() {
     today.setHours(0, 0, 0, 0);
     const { data: leads } = await supabase
       .from("leads")
-      .select("id,surname_project,location,follow_up_date")
+      .select("id,project_id,surname_project,location,follow_up_date")
       .is("deleted_at", null)
       .lte("follow_up_date", today.toISOString().slice(0, 10))
       .not("follow_up_date", "is", null);
 
     for (const lead of leads ?? []) {
+      if (isClosedJobReminder(closedJobs, { project_id: lead.project_id, lead_id: lead.id })) continue;
       items.push({
         kind: "lead_follow_up",
         id: lead.id,
@@ -752,6 +755,7 @@ export async function GET() {
     const bookingContactById = new Map((bookingContacts ?? []).map((c) => [c.id, c]));
 
     for (const r of dueBookingRequests) {
+      if (isClosedJobReminder(closedJobs, r)) continue;
       const project = bookingProjectById.get(r.project_id);
       const company = r.contact_id ? bookingContactById.get(r.contact_id)?.company ?? "Trade" : "Trade";
       items.push({
@@ -796,6 +800,7 @@ export async function GET() {
       const proposalProjectById = new Map((proposalProjects ?? []).map((p) => [p.id, p]));
 
       for (const p of dueProposals) {
+        if (isClosedJobReminder(closedJobs, p)) continue;
         const project = p.project_id ? proposalProjectById.get(p.project_id) : null;
         const lead = p.lead_id ? proposalLeadById.get(p.lead_id) : null;
         // A lost lead has no proposal follow-up left to perform. The
@@ -860,7 +865,10 @@ export async function GET() {
     }
   }
 
-  const groups = groupMyWorkItems(items);
+  const groups = groupMyWorkItems(items.filter((item) => !isClosedJobReminder(closedJobs, {
+    project_id: item.project?.id,
+    link_href: item.href,
+  })));
   const completed = groupMyWorkItems(completedItems);
   const body: MyWorkResponse = { groups, completed, is_admin: isAdmin };
   return NextResponse.json(body);
