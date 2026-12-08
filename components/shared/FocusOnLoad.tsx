@@ -34,7 +34,8 @@ export function FocusOnLoad() {
     if (!focus) return;
 
     const id = `focus-${focus}`;
-    const el = document.getElementById(id);
+    const target = document.getElementById(id);
+    const el = target?.closest("tr") ?? target;
 
     // Timer/rAF handles are hoisted to this outer scope (rather than
     // declared inside the nested rAF callbacks) so the effect's own
@@ -83,7 +84,8 @@ export function FocusOnLoad() {
     next.delete("focus");
     const nextQuery = next.toString();
     const url = nextQuery ? `${window.location.pathname}?${nextQuery}` : window.location.pathname;
-    router.replace(url, { scroll: false });
+    // Keep procurement focus in the URL so the requested item context remains visible.
+    if (!focus.startsWith("ordering_due-")) router.replace(url, { scroll: false });
 
     return () => {
       cancelAnimationFrame(raf1);

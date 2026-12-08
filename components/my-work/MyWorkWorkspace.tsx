@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type MouseEvent } from "react";
+import { FollowupRow } from "./FollowupRow";
 import clsx from "clsx";
 import type { MyWorkGroups, MyWorkItem, MyWorkResponse } from "@/types/phase-12a-b";
 import { NotesPanel } from "@/components/my-work/NotesPanel";
@@ -8,6 +9,7 @@ import { DailyBrief } from "@/components/my-work/DailyBrief";
 import { formatTime12h } from "@/lib/time-format";
 
 const KIND_LABEL: Record<MyWorkItem["kind"], string> = {
+  brief_alert: "Daily Brief",
   board_task: "Board task",
   lead_follow_up: "Lead follow-up",
   diary_draft: "Diary draft",
@@ -106,9 +108,9 @@ const COMPLETABLE_ENDPOINT: Partial<Record<MyWorkItem["kind"], (id: string) => s
 };
 
 const SECTIONS: { key: keyof MyWorkGroups; label: string; emptyLabel: string }[] = [
-  { key: "overdue", label: "Overdue", emptyLabel: "Nothing overdue." },
   { key: "today", label: "Today", emptyLabel: "Nothing due today." },
-  { key: "this_week", label: "This week", emptyLabel: "Nothing due this week." },
+  { key: "overdue", label: "Overdue", emptyLabel: "Nothing overdue." },
+  { key: "this_week", label: "Upcoming", emptyLabel: "Nothing upcoming." },
   { key: "no_date", label: "No date", emptyLabel: "Nothing undated." },
 ];
 
@@ -161,25 +163,15 @@ export function MyWorkWorkspace() {
       const body = await res.json().catch(() => ({}));
       throw new Error(body.error ?? "Could not mark complete.");
     }
-    setData((prev) => {
-      if (!prev) return prev;
-      const nextGroups = { ...prev.groups };
-      for (const key of Object.keys(nextGroups) as (keyof MyWorkGroups)[]) {
-        nextGroups[key] = nextGroups[key].filter((i) => !(i.kind === item.kind && i.id === item.id));
-      }
-      return { ...prev, groups: nextGroups };
-    });
+    const refreshed = await fetch("/api/my-work", { cache: "no-store" });
+    if (!refreshed.ok) throw new Error("Task completed. Refresh to reload My Work.");
+    setData(await refreshed.json());
   }
 
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_320px]">
       <div className="space-y-8">
-        {/* Daily Brief (migration 041, Phillip 8 July 2026) — "My Work
-            page = Daily Brief panel FIRST, then the My Work groups" —
-            mounted above every SECTIONS group below, own independent
-            fetch (GET /api/brief), never blocks this page's own
-            GET /api/my-work load. */}
-        <DailyBrief />
+        {data?.brief && <DailyBrief initial={data.brief} onUpdate={setData} />}
 
         {error && (
           <p className="border border-red-700/40 bg-red-50 px-4 py-2 text-body text-red-700">{error}</p>
@@ -188,16 +180,24 @@ export function MyWorkWorkspace() {
         {!data && !error && <p className="text-body text-charcoal/50">Loading…</p>}
 
         {data &&
-          SECTIONS.map((section) => (
-            <Section
-              key={section.key}
-              label={section.label}
-              emptyLabel={section.emptyLabel}
-              items={data.groups[section.key]}
-              highlightOverdue={section.key === "overdue"}
-              onComplete={completeItem}
-            />
+          SECTIONS.filter(section => section.key !== "no_date").map(section => (
+            <Section key={section.key} label={section.label} emptyLabel={section.emptyLabel} items={data.groups[section.key]}
+              highlightOverdue={section.key === "overdue"} onComplete={completeItem} />
           ))}
+        {data && <>
+          <section><h2 className="label-caps">Follow-ups · {data.followups.length}</h2>
+            <ul className="space-y-2">{data.followups.map(item =>
+              <FollowupRow key={JSON.stringify([item.kind,item.id,item.condition_version])} item={item} onUpdate={setData} />)}</ul>
+          </section>
+          <details><summary>No date · {data.groups.no_date.length}</summary>
+            <ul>{data.groups.no_date.map(item => <ItemRow key={item.kind + item.id} item={item} overdue={false} onComplete={completeItem} />)}</ul>
+          </details>
+          <details><summary>Completed and dismissed · {data.history.length + Object.values(data.completed).flat().length}</summary>
+            <ul>{data.history.map(item => <FollowupRow key={JSON.stringify([item.kind,item.id,item.condition_version])} item={item} historical onUpdate={setData} />)}
+              {Object.values(data.completed).flat().map(item => <li key={item.kind + item.id}><a href={item.href}>{item.title}</a> · Completed</li>)}
+            </ul>
+          </details>
+        </>}
       </div>
 
       <NotesPanel />

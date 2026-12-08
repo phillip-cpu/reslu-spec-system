@@ -90,6 +90,8 @@ export async function POST(
     return NextResponse.json({ error: "forecast_fx_rate must be greater than zero" }, { status: 400 });
   }
 
+  if (body.qty != null && (!Number.isFinite(Number(body.qty)) || Number(body.qty) < 0)) return NextResponse.json({error: "Quantity must be non-negative"}, {status: 400});
+
   const { data: existing } = await supabase
     .from("cost_lines")
     .select("sort")

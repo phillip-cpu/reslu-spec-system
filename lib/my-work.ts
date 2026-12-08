@@ -13,50 +13,14 @@
 // ============================================================
 
 import type { MyWorkGroups, MyWorkItem } from "@/types/phase-12a-b";
-import { compareDueTimeOnly, isOverdueByDateTime } from "@/lib/time-format";
+import { adelaideNowParts, compareDueTimeOnly } from "@/lib/time-format";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function startOfDay(d: Date): Date {
-  const copy = new Date(d);
-  copy.setHours(0, 0, 0, 0);
-  return copy;
-}
-
-/**
- * Which bucket a `due` value falls into, relative to `now`:
- *   - null/undefined -> "no_date"
- *   - strictly before today -> "overdue"
- *   - today -> "today", UNLESS `dueTime` is set and has already passed
- *     (migration 041, "Small pair" item 2: "overdue turns red by
- *     datetime when time present, else by date") — a same-day item
- *     whose due_time has passed moves into "overdue" (the bucket this
- *     feed already renders in red), rather than sitting quietly in
- *     "today" until midnight the way a date-only due item does.
- *   - after today but within the next 7 days (inclusive) -> "this_week"
- *   - anything further out also lands in "this_week" per the spec's
- *     four-bucket model having no separate "later" bucket — a due date
- *     more than a week away is rare in practice for this feed's source
- *     kinds (board tasks/leads/diary/trade proposals/decisions are all
- *     short-horizon by nature) and still needs a bucket to render in;
- *     "this week" is the closest true bucket rather than inventing a
- *     fifth the spec never asked for.
- */
 export function bucketFor(due: string | null, now: Date = new Date(), dueTime?: string | null): keyof MyWorkGroups {
   if (!due) return "no_date";
-  const today = startOfDay(now);
-  const dueDate = startOfDay(new Date(due.length <= 10 ? `${due}T00:00:00` : due));
-  const diffDays = Math.round((dueDate.getTime() - today.getTime()) / DAY_MS);
-  if (diffDays < 0) return "overdue";
-  if (diffDays === 0) {
-    // Date-only `due` here is already a plain yyyy-mm-dd (every source
-    // that ever sets dueTime — board/office/design tasks — carries a
-    // date-only due, never a full timestamp), so isOverdueByDateTime
-    // can compare it directly against `due` itself.
-    if (dueTime && isOverdueByDateTime(due.length <= 10 ? due : due.slice(0, 10), dueTime, now)) return "overdue";
-    return "today";
-  }
-  return "this_week";
+  const { date, time } = adelaideNowParts(now);
+  const day = due.length === 10 ? due : adelaideNowParts(new Date(due)).date;
+  if (day < date || (day === date && dueTime && dueTime.slice(0, 5) < time)) return "overdue";
+  return day === date ? "today" : "this_week";
 }
 
 /**

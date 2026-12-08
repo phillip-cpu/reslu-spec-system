@@ -300,6 +300,9 @@ export async function POST(
       { status: 400 }
     );
   }
+  if (body.quantity != null && (!Number.isFinite(Number(body.quantity)) || Number(body.quantity) < 0)) {
+    return NextResponse.json({ error: "Quantity must be non-negative" }, { status: 400 });
+  }
   const requestedRrp = toNum(body.price_rrp);
   if (
     body.price_rrp !== undefined &&

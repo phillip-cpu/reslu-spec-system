@@ -31,6 +31,7 @@ interface Props {
   isAdmin: boolean;
   /** My Work focus deep-link support — see doc comment on `view`'s useState below. */
   initialView?: View;
+  focusItemId?: string;
 }
 
 /**
@@ -55,6 +56,7 @@ export function ProjectWorkspace({
   budget,
   isAdmin,
   initialView,
+  focusItemId,
 }: Props) {
   const [items, setItems] = useState<Item[]>(initialItems);
   // "Three from Phillip — 6 July 2026 evening" item 1 (My Work focus
@@ -172,7 +174,7 @@ export function ProjectWorkspace({
       setItems((cur) => cur.map((it) => (it.id === id ? item : it)));
       if (
         isAdmin &&
-        ("lead_time_weeks" in patch || "ordered_at" in patch || "cost_scope" in patch)
+        ("lead_time_weeks" in patch || "ordered_at" in patch || "status" in patch || "cost_scope" in patch)
       ) {
         setOrderBy(null);
         setOrderByLoaded(false);
@@ -233,6 +235,8 @@ export function ProjectWorkspace({
     }, delayMs);
   }
 
+  const focusedItem = items.find((item) => item.id === focusItemId);
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
@@ -285,6 +289,16 @@ export function ProjectWorkspace({
           onError={setError}
         />
       ) : view === "procurement" ? (
+        <>
+        {focusItemId && (
+          <div className="mb-4 border border-sand bg-offwhite p-4">
+            {focusedItem ? (<>
+              <p className="label-caps">Requested procurement item</p>
+              <p className="mt-1 text-body">{focusedItem.item_code} · {focusedItem.name} · {focusedItem.status}</p>
+              <a className="text-caption underline" href={`#focus-decision_overdue-${focusedItem.id}`}>View item in procurement schedule ↓</a>
+            </>) : <p className="text-body">This procurement item is no longer in the project register.</p>}
+          </div>
+        )}
         <ProcurementView
           projectId={projectId}
           items={items}
@@ -308,6 +322,7 @@ export function ProjectWorkspace({
             )
           }
         />
+        </>
       ) : (
         <ProcurementBoardView items={items} onPatch={patchItem} />
       )}

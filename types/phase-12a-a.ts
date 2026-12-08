@@ -107,6 +107,7 @@ export interface EstimateFfeItemSnapshot {
  * verbatim — this is a deliberate local mirror, not a re-export).
  */
 export interface EstimateSnapshot {
+  products?: import("./index").EstimateProduct[];
   sections: CostSectionWithLines[];
   markup_pct: number;
   rollup: {

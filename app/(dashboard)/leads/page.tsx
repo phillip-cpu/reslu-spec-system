@@ -13,7 +13,7 @@ import { LeadsWorkspace } from "@/components/leads/LeadsWorkspace";
  * too — this page-level gate is a UX nicety, not the enforcement
  * boundary.
  */
-export default async function LeadsPage() {
+export default async function LeadsPage({ searchParams }: { searchParams: Promise<{ lead?: string }> }) {
   const supabase = await createClient();
   const info = await getUserRole(supabase);
   const isAdmin = info?.role === "admin";
@@ -38,7 +38,7 @@ export default async function LeadsPage() {
     <>
       <Header title="Leads" subtitle="Pipeline from first contact to construction." />
       <main className="flex-1 px-8 py-8">
-        <LeadsWorkspace />
+        <LeadsWorkspace initialLead={(await searchParams).lead} />
       </main>
     </>
   );

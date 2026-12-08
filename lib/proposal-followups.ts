@@ -15,12 +15,17 @@ export function suppressProposalFollowupForLeadStage(
 
 const adelaideDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Adelaide" });
 
+export function savedProposalFollowupDate(sentAt: string, savedDate: string | null | undefined) {
+  return savedDate && savedDate >= adelaideDay.format(new Date(sentAt)) ? savedDate : null;
+}
+
 export function proposalReminderDate(
   proposal: { status: string; sent_at: string | null },
   savedDate: string | null | undefined,
   now = new Date()
 ): string | null {
   if (proposal.status !== "sent" || !proposal.sent_at) return null;
-  if (savedDate && savedDate >= adelaideDay.format(new Date(proposal.sent_at))) return savedDate;
+  const requested = savedProposalFollowupDate(proposal.sent_at, savedDate);
+  if (requested) return requested;
   return isProposalFollowupDue(proposal, now) ? proposal.sent_at.slice(0, 10) : null;
 }

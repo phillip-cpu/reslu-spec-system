@@ -89,13 +89,13 @@ export async function GET(
     supabase
       .from("cost_sections")
       .select(
-        "cost_lines(qty,rate_ex_gst,cost_ex_gst,measurement_id,wastage_pct,quoted_to_client_ex_gst,actual_paid_ex_gst,deleted_at)"
+        "cost_lines(estimate_role,qty,rate_ex_gst,cost_ex_gst,measurement_id,wastage_pct,quoted_to_client_ex_gst,actual_paid_ex_gst,deleted_at)"
       )
       .eq("project_id", projectId),
     supabase
       .from("items")
       .select(
-        "id,category,quantity,price_trade,price_rrp,cost_scope,measurement_id,wastage_pct,coverage_per_unit"
+        "id,category,quantity,price_trade,price_rrp,estimate_basis,cost_scope,measurement_id,wastage_pct,coverage_per_unit"
       )
       .eq("project_id", projectId)
       .is("deleted_at", null),
