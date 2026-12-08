@@ -65,7 +65,7 @@ export async function POST(
   const today = adelaideToday();
 
   // ---- Path A: project chosen -> board task ----
-  if (body.project_id) {
+  if (body.project_id && briefItem.source !== "invoice") {
     const { data: project } = await supabase.from("projects").select("id,name,alias").eq("id", body.project_id).single();
     if (!project) {
       return NextResponse.json({ error: "project_id does not exist" }, { status: 400 });
@@ -195,6 +195,7 @@ export async function POST(
     .insert({
       group_id: targetGroup.id,
       title: briefItem.title,
+      description: briefItem.source === "invoice" ? briefItem.link_href : null,
       kind: "task",
       due_date: today,
       sort: nextOfficeSort,

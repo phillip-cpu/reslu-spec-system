@@ -1,6 +1,5 @@
 import {
-  ffeBestPrice,
-  ffeDerivedQuantity,
+  estimateProductAmounts,
   type FfeMeasurementInput,
   type FfeItemInput,
 } from "./estimate.ts";
@@ -48,15 +47,12 @@ export function buildEstimateFfeItemSnapshots(
   measurementsById?: Map<string, FfeMeasurementInput>
 ): EstimateFfeItemSnapshot[] {
   const snapshots = items
-    .filter((item) => item.cost_scope !== "trade_package")
+    .filter((item) => item.cost_scope !== "trade_package" && item.estimate_basis !== "excluded")
     .map((item): EstimateFfeItemSnapshot => {
-      const { bestPrice, confidence } = ffeBestPrice(item);
       const measurement = item.measurement_id
         ? measurementsById?.get(item.measurement_id) ?? null
         : null;
-      const quantity = ffeDerivedQuantity(item, measurement);
-      const total = bestPrice === null ? 0 : quantity * bestPrice;
-      const totalExGst = Math.round((total + Number.EPSILON) * 100) / 100;
+      const {quantity, bestPrice, confidence, cost} = estimateProductAmounts(item, measurement);
       return {
         id: item.id,
         item_code: item.item_code,
@@ -65,7 +61,7 @@ export function buildEstimateFfeItemSnapshots(
         quantity,
         cost_scope: "direct",
         unit_price_ex_gst: bestPrice,
-        total_ex_gst: totalExGst,
+        total_ex_gst: cost ?? 0,
         cost_net_minor: 0,
         cash_gross_minor: 0,
         pricing_confidence: confidence,

@@ -245,7 +245,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ token
         <section className="mt-10 border-t border-[#dcd6cc] pt-8">
           <p className="label-caps mb-4">{construction ? "Payment Breakdown" : "Design Fee & Payment Structure"}</p>
           <div className="space-y-6">
-            {content.fees.stages.map((stage, si) => (
+            {!content.construction?.summary_pricing && content.fees.stages.map((stage, si) => (
               <div key={si}>
                 <div className="flex items-baseline justify-between border-b border-nearblack pb-1.5">
                   <p className="text-subhead text-nearblack">{stage.label}</p>
@@ -268,10 +268,10 @@ export default async function ProposalPage({ params }: { params: Promise<{ token
                 <p className="text-subhead text-nearblack">{construction ? "Total construction price (inc GST)" : "Total design fee (inc GST)"}</p>
                 <p className="text-subhead text-nearblack">{formatMoney(p.total_inc)}</p>
               </div>
-              <div className="mt-1 flex items-baseline justify-between">
+              {!content.construction?.summary_pricing && <div className="mt-1 flex items-baseline justify-between">
                 <p className="text-body text-sand">{construction ? "Deposit" : "Deposit payable on acceptance"}</p>
                 <p className="text-body text-sand">{formatMoney(p.deposit_inc)}</p>
-              </div>
+              </div>}
             </div>
             </>}
             {content.fees.payment_lines.length > 0 && (

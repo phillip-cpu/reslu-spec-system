@@ -72,7 +72,7 @@ function minutesOfDay(time: string): number {
  * — server and client compute the identical strings regardless of
  * which timezone their own clock happens to be in.
  */
-function adelaideNowParts(now: Date): { date: string; time: string } {
+export function adelaideNowParts(now: Date): { date: string; time: string } {
   const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Adelaide" }).format(now);
   const time = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Australia/Adelaide",

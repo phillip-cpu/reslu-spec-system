@@ -31,10 +31,12 @@ export function FocusOnLoad() {
   const focus = searchParams.get("focus");
 
   useEffect(() => {
-    if (!focus) return;
+    // The procurement workspace reveals its requested row once the items render.
+    if (!focus || focus.startsWith("ordering_due-")) return;
 
     const id = `focus-${focus}`;
-    const el = document.getElementById(id);
+    const target = document.getElementById(id);
+    const el = target?.closest("tr") ?? target;
 
     // Timer/rAF handles are hoisted to this outer scope (rather than
     // declared inside the nested rAF callbacks) so the effect's own

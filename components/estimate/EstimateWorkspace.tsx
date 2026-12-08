@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import clsx from "clsx";
 import type { CostLine, EstimateResponse, MeasurementGroupWithRows, MeasurementWithGroup, Variation } from "@/types";
-import { approvedVariationsTotal, projectRollup, sectionRollup, wholeJobSummary, wholeJobMarginExGst } from "@/lib/estimate";
+import { approvedVariationsTotal, estimatePricingReview, ffeRollup, projectRollup, sectionRollup, wholeJobSummary, wholeJobMarginExGst } from "@/lib/estimate";
 import { EstimateView } from "./EstimateView";
 import { VariationsView } from "./VariationsView";
 import { MeasurementsView } from "./MeasurementsView";
@@ -73,7 +73,7 @@ export function EstimateWorkspace({ projectId, initialView = "estimate" }: Props
         throw new Error((estimateBody as unknown as { error?: string }).error ?? "Could not load estimate.");
       }
       setEstimate(estimateBody);
-      setNotInitialised(estimateBody.sections.length === 0);
+      setNotInitialised(estimateBody.sections.length === 0 && !estimateBody.ffe_items?.length);
 
       const variationsBody = await variationsRes.json();
       if (variationsRes.ok) setVariations(variationsBody.variations ?? []);
@@ -126,8 +126,13 @@ export function EstimateWorkspace({ projectId, initialView = "estimate" }: Props
       markupPct: est.markup_pct,
       measurementsById,
     });
-    const wholeJob = wholeJobSummary(rollup, est.ffe);
-    return { ...est, sections: sectionsWithRollups, rollup, wholeJob };
+    const ffe = est.ffe_items ? ffeRollup(est.ffe_items, measurementsById) : est.ffe;
+    const names = new Map(est.ffe.categories.map(row => [row.category, row.category_name]));
+    for (const row of ffe.categories) {
+      Object.assign(row, { category_name: names.get(row.category) });
+    }
+    const wholeJob = wholeJobSummary(rollup, ffe);
+    return { ...est, sections: sectionsWithRollups, rollup, ffe, wholeJob };
   }
 
   /** Replace one cost line in place, wherever its section is, then recompute totals. */
@@ -278,14 +283,10 @@ export function EstimateWorkspace({ projectId, initialView = "estimate" }: Props
           : g
       )
     );
-    // A deleted measurement can't still be linked (PATCH /api/estimate/lines/[id]
-    // would 400 on a stale FK, and the DB column is ON DELETE SET NULL
-    // regardless), so no line-level recompute is needed here beyond
-    // dropping it from the local measurements list.
     setEstimate((est) =>
-      est ? { ...est, measurements: est.measurements.filter((m) => m.id !== measurementId) } : est
+      est ? recomputeRollups({ ...est, measurements: est.measurements.filter((m) => m.id !== measurementId) }, est.sections, variations) : est
     );
-  }, []);
+  }, [variations]);
 
   async function initialiseFromTemplate() {
     setError(null);
@@ -316,6 +317,7 @@ export function EstimateWorkspace({ projectId, initialView = "estimate" }: Props
 
   const approvedVariations = approvedVariationsTotal(variations);
 
+  const review = estimate ? estimatePricingReview(estimate.ffe_items ?? [], estimate.sections.flatMap(section => section.lines)) : [];
   return (
     <div className="space-y-6">
       {error && (
@@ -328,19 +330,19 @@ export function EstimateWorkspace({ projectId, initialView = "estimate" }: Props
           variations + markup) folded with FF&E, added AFTER markup per
           the Estimate ↔ Schedule integration cascade decision (see
           lib/estimate.ts wholeJobSummary() for the full rationale). */}
-      {estimate && !notInitialised && (
+      {estimate && (estimate.sections.length > 0 || !!estimate.ffe_items?.length) && (
         <div className="border border-nearblack bg-offwhite px-6 py-5">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="label-caps mb-1">Whole job total — inc GST</p>
               <p className="font-display text-section text-nearblack">
-                {formatMoney(estimate.wholeJob.combinedIncGst)}
+                {review.length ? "Pending pricing review" : formatMoney(estimate.wholeJob.combinedIncGst)}
               </p>
             </div>
             <div>
               <p className="label-caps mb-1">Margin — ex GST</p>
               <p className="font-display text-section text-nearblack">
-                {formatMoney(wholeJobMarginExGst(estimate.wholeJob))}
+                {review.length ? "—" : formatMoney(wholeJobMarginExGst(estimate.wholeJob))}
               </p>
             </div>
             <p className="max-w-sm text-caption text-charcoal/50">
@@ -354,6 +356,10 @@ export function EstimateWorkspace({ projectId, initialView = "estimate" }: Props
         </div>
       )}
 
+      {review.length > 0 && <aside className="border border-sand bg-white p-4">
+        <strong>Provisional estimate · pricing decisions needed before issue</strong>
+        <ul className="list-disc pl-5">{review.map((message, index) => <li key={index}>{message}</li>)}</ul>
+      </aside>}
       {/* Tab strip */}
       <div className="flex border border-[#c9c2b4]">
         {(

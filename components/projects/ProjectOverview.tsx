@@ -143,7 +143,7 @@ export function ProjectOverview({ projectId, isAdmin }: Props) {
       {/* Estimate card — admin only, financial data */}
       {isAdmin && data.estimate && (
         <Card title="Estimate">
-          <BigStat value={formatMoney(data.estimate.total_inc_gst)} label="Total inc GST" />
+          <BigStat value={data.estimate.total_inc_gst === null ? "Pending pricing review" : formatMoney(data.estimate.total_inc_gst)} label="Total inc GST" />
           <div className="mt-4 space-y-1.5">
             <StatRow label="Quoted" value={`${data.estimate.percent_quoted}%`} />
             <StatRow

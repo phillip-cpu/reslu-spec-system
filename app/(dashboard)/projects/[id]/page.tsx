@@ -159,6 +159,7 @@ export default async function ProjectPage({
             budget={project.budget ?? null}
             isAdmin={isAdmin}
             initialView={initialFfeView}
+            focusItemId={focus?.startsWith("ordering_due-") ? focus.slice("ordering_due-".length) : undefined}
           />
         ) : (
           <div className="space-y-6">

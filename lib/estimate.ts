@@ -14,7 +14,6 @@
 
 import type { CostLine, Measurement, Variation } from "@/types";
 import {
-  ffeClientQuoteUnitPrice,
   ffeProductCostUnitPrice,
 } from "./ffe-pricing.ts";
 
@@ -54,6 +53,7 @@ export function roundMoney(value: number): number {
 
 /** Minimal shape needed for lineCost/variance — a subset of CostLine. */
 export interface LineCostInput {
+  estimate_role?: "unreviewed" | "trade" | "labour" | "product_reference";
   qty: number | null;
   rate_ex_gst: number | null;
   cost_ex_gst: number | null;
@@ -94,9 +94,9 @@ export function effectiveQty(
 ): number | null {
   if (line.measurement_id && measurement) {
     const wastage = line.wastage_pct ?? 0;
-    return measurement.value * (1 + wastage / 100);
+    return Math.max(0, measurement.value * (1 + wastage / 100));
   }
-  return line.qty;
+  return line.qty == null ? null : Math.max(0, line.qty);
 }
 
 /**
@@ -125,6 +125,7 @@ export function lineCost(
   line: LineCostInput,
   measurement?: EffectiveQtyMeasurementInput | null
 ): number | null {
+  if (line.estimate_role === "product_reference") return 0;
   const qty = effectiveQty(line, measurement);
   const calculated =
     qty !== null &&
@@ -179,6 +180,7 @@ export function lineClientPrice(
   markupPct: number,
   measurement?: EffectiveQtyMeasurementInput | null
 ): number | null {
+  if (line.estimate_role === "product_reference") return 0;
   if (
     line.quoted_to_client_ex_gst !== null &&
     line.quoted_to_client_ex_gst !== undefined
@@ -433,6 +435,7 @@ export interface FfeItemInput {
   price_rrp: number | null;
   markup_pct?: number | null;
   cost_scope?: "direct" | "trade_package";
+  estimate_basis?: "auto" | "trade" | "rrp" | "awaiting" | "excluded";
   /**
    * Round B additive — takeoff → FF&E quantity link (migration 027:
    * items.measurement_id/wastage_pct/coverage_per_unit). All three are
@@ -472,11 +475,15 @@ export function ffeBestPrice(item: FfeItemInput): {
   bestPrice: number | null;
   confidence: FfeConfidence;
 } {
-  const bestPrice = ffeProductCostUnitPrice(item);
+  const bestPrice = item.cost_scope === "trade_package" ? null
+    : item.estimate_basis === "rrp" ? item.price_rrp
+    : item.estimate_basis === "trade" ? item.price_trade
+    : item.estimate_basis === "awaiting" || item.estimate_basis === "excluded" ? null
+    : ffeProductCostUnitPrice(item);
   if (bestPrice === null) {
     return { bestPrice: null, confidence: "unpriced" };
   }
-  if (item.price_trade !== null && item.price_trade !== undefined) {
+  if (item.estimate_basis !== "rrp" && item.price_trade !== null && item.price_trade !== undefined) {
     return { bestPrice, confidence: "quoted" };
   }
   return { bestPrice, confidence: "placeholder" };
@@ -501,13 +508,67 @@ export function ffeDerivedQuantity(
 ): number {
   if (item.measurement_id && measurement) {
     const wastage = item.wastage_pct ?? 0;
-    const adjusted = measurement.value * (1 + wastage / 100);
+    const adjusted = Math.max(0, measurement.value * (1 + wastage / 100));
     if (item.coverage_per_unit !== null && item.coverage_per_unit !== undefined && item.coverage_per_unit > 0) {
       return Math.ceil(adjusted / item.coverage_per_unit);
     }
     return adjusted;
   }
-  return item.quantity;
+  return Math.max(0, item.quantity);
+}
+
+/** Extended amounts are rounded once per item before any category or job sum. */
+export function estimateProductAmounts(item: FfeItemInput, measurement: FfeMeasurementInput | null) {
+  const { bestPrice, confidence } = ffeBestPrice(item);
+  const quantity = ffeDerivedQuantity(item, measurement);
+  const extended = bestPrice === null ? null : quantity * bestPrice;
+  return {
+    bestPrice, confidence, quantity,
+    cost: extended === null ? null : roundMoney(extended),
+    selling: extended === null ? null : roundMoney(extended * (1 + (item.markup_pct ?? 0) / 100)),
+  };
+}
+
+/** Allocate the product share of whole-job GST to displayed rows in cents. */
+export function productGstById(items: FfeItemInput[], measurements: Map<string, FfeMeasurementInput>, gst: number) {
+  const shares = items.map(item => {
+    const measurement = measurements.get(item.measurement_id ?? "") ?? null;
+    const {selling} = estimateProductAmounts(item, measurement);
+    const sellingCents = Math.round((selling ?? 0) * 100);
+    return {id: item.id, cents: Math.floor(sellingCents / 10), remainder: sellingCents % 10};
+  });
+  const residual = Math.round(gst * 100) - shares.reduce((sum, row) => sum + row.cents, 0);
+  shares.sort((a, b) => b.remainder - a.remainder || a.id.localeCompare(b.id));
+  return new Map(shares.map((row, index) => [row.id, (row.cents + (index < residual ? 1 : 0)) / 100]));
+}
+
+/** Require an explicit decision where stored values support two pricing interpretations. */
+export function estimatePricingReview(
+  items: (FfeItemInput & {item_code?: string; estimate_package_id?: string | null})[],
+  lines: { id: string; description: string; item_id: string | null; estimate_role?: LineCostInput["estimate_role"] }[]
+): string[] {
+  const direct = items.filter(item => item.cost_scope !== "trade_package" && item.estimate_basis !== "excluded");
+  const ids = new Set(direct.map(item => item.id));
+  const messages = lines
+    .filter(line => line.item_id && ids.has(line.item_id) && (!line.estimate_role || line.estimate_role === "unreviewed"))
+    .map(line => `Confirm whether “${line.description}” includes supply already priced on its linked product.`);
+  const packageIds = new Set(lines.filter(line => line.estimate_role !== "product_reference").map(line => line.id));
+  for (const item of items) {
+    if (item.cost_scope === "trade_package" && !packageIds.has(item.estimate_package_id ?? "")) {
+      messages.push(`Link the trade package covering ${item.item_code ?? item.id}.`);
+    }
+  }
+  for (const line of lines) {
+    if (line.estimate_role === "product_reference" && !ids.has(line.item_id ?? "")) {
+      messages.push(`Review “${line.description}”: its linked product is no longer a direct purchase.`);
+    }
+  }
+  for (const item of direct) {
+    if (item.price_trade === 0 && (item.price_rrp ?? 0) > 0 && (!item.estimate_basis || item.estimate_basis === "auto")) {
+      messages.push(`Confirm the zero trade price or select the RRP placeholder for ${item.item_code ?? item.id}.`);
+    }
+  }
+  return messages;
 }
 
 export interface FfeCategoryRollup {
@@ -574,7 +635,7 @@ export function ffeRollup(
   for (const item of items) {
     // Reference selections remain in the schedule, but their price and
     // procurement are already carried by another trade package.
-    if (item.cost_scope === "trade_package") continue;
+    if (item.cost_scope === "trade_package" || item.estimate_basis === "excluded") continue;
     const list = byCategory.get(item.category);
     if (list) list.push(item);
     else byCategory.set(item.category, [item]);
@@ -599,13 +660,10 @@ export function ffeRollup(
     let catUnpricedCount = 0;
 
     for (const item of catItems) {
-      const { bestPrice, confidence } = ffeBestPrice(item);
-      const measurement =
-        item.measurement_id ? measurementsById?.get(item.measurement_id) ?? null : null;
-      const effectiveQuantity = ffeDerivedQuantity(item, measurement);
-      const lineTotal = bestPrice !== null ? effectiveQuantity * bestPrice : 0;
-      const clientUnitPrice = ffeClientQuoteUnitPrice(item);
-      const clientLineTotal = clientUnitPrice !== null ? effectiveQuantity * clientUnitPrice : 0;
+      const measurement = item.measurement_id ? measurementsById?.get(item.measurement_id) ?? null : null;
+      const {cost, selling, confidence} = estimateProductAmounts(item, measurement);
+      const lineTotal = cost ?? 0;
+      const clientLineTotal = selling ?? 0;
       catTotal += lineTotal;
       catClientTotal += clientLineTotal;
       if (confidence === "quoted") {

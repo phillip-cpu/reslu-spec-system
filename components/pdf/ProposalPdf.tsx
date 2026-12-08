@@ -395,7 +395,7 @@ export function ProposalPdf({ proposal, residence, address, clientName, coverDat
         <Text style={styles.sectionHeading} minPresenceAhead={32}>
           {construction ? "Payment Breakdown" : "Design Fee"}
         </Text>
-        {content.fees.stages.map((stage, sti) => (
+        {!content.construction?.summary_pricing && content.fees.stages.map((stage, sti) => (
           // A stage block is NOT wrap={false} — a stage can legitimately
           // carry many milestone rows (see the multi-phase template's
           // Stage 1: five milestones), and per SowPdf.tsx's own
@@ -424,10 +424,10 @@ export function ProposalPdf({ proposal, residence, address, clientName, coverDat
           <Text style={styles.grandTotalLabel}>{construction ? "Total Construction Price (Inc GST)" : "Total Design Fee (Inc GST)"}</Text>
           <Text style={styles.grandTotalValue}>{formatMoney(proposal.total_inc)}</Text>
         </View>
-        <View style={styles.depositRow} wrap={false}>
+        {!content.construction?.summary_pricing && <View style={styles.depositRow} wrap={false}>
           <Text style={styles.depositLabel}>{construction ? "Deposit" : "Deposit payable on acceptance"}</Text>
           <Text style={styles.depositValue}>{formatMoney(proposal.deposit_inc)}</Text>
-        </View>
+        </View>}
 
         </>}
         {content.fees.payment_lines.length > 0 ? (

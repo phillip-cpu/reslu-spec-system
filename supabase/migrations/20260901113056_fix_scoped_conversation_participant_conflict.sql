@@ -19,7 +19,7 @@ set search_path = public
 as $$
 declare
   actor_id uuid := auth.uid();
-  normalized_purpose text := lower(btrim(coalesce(p_purpose_key, ''));
+  normalized_purpose text := lower(btrim(coalesce(p_purpose_key, '')));
   normalized_title text := nullif(btrim(coalesce(p_title, '')), '');
   label_snapshot text;
   agent_row conversation_agents;

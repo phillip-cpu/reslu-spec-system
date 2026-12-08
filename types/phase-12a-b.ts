@@ -197,6 +197,7 @@ export const DEFAULT_COLUMNS_V2 = ["Waiting", "To Do", "In Progress", "Done"] as
 export type MyWorkBucket = "overdue" | "today" | "this_week" | "no_date";
 
 export type MyWorkItemKind =
+  | "brief_alert"
   | "board_task"
   | "lead_follow_up"
   | "diary_draft"
@@ -288,6 +289,10 @@ export type MyWorkItemKind =
  * always falling into `no_date`.
  */
 export interface MyWorkItem {
+  restorable?: boolean;
+  condition_version?: string;
+  disposition?: string;
+  outcome?: string | null;
   kind: MyWorkItemKind;
   id: string;
   title: string;
@@ -322,6 +327,10 @@ export interface MyWorkGroups {
 
 /** GET /api/my-work response. */
 export interface MyWorkResponse {
+  brief: import("./round-daily-brief").BriefResponse | null;
+  due_count: number;
+  followups: MyWorkItem[];
+  history: MyWorkItem[];
   groups: MyWorkGroups;
   /** Recently completed, completable tasks grouped under the same date headings. */
   completed: MyWorkGroups;

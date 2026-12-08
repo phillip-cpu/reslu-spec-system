@@ -9,6 +9,7 @@ const VALID_GST_TREATMENTS = new Set(["exclusive", "inclusive", "gst_free", "not
 
 const EDITABLE_FIELDS = new Set([
   "description",
+  "estimate_role",
   "qty",
   "unit",
   "rate_ex_gst",
@@ -172,6 +173,7 @@ export async function PATCH(
   if (Object.keys(update).length === 0) {
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
   }
+  if (typeof update.qty === "number" && (!Number.isFinite(update.qty) || update.qty < 0)) return NextResponse.json({error: "Quantity must be non-negative"}, {status: 400});
   if (update.description === "") {
     return NextResponse.json({ error: "description cannot be empty" }, { status: 400 });
   }
@@ -185,7 +187,7 @@ export async function PATCH(
     .single();
 
   if (error) {
-    const status = error.code === "23503" ? 400 : 500;
+    const status = ["23503", "23514"].includes(error.code) ? 400 : 500;
     return NextResponse.json({ error: error.message }, { status });
   }
   if (!row) {

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ffeRollup,
+  estimatePricingReview,
+  productGstById,
   lineClientPrice,
   lineCost,
   lineProfitLoss,
@@ -177,4 +179,51 @@ test("margin reconciles rounded headline and costs, including zero rates", () =>
   const zero = wholeJobSummary(trades, ffeRollup([{ ...row, markup_pct: 0 }]));
   assert.equal(wholeJobMarginExGst(zero), 0);
   assert.equal(zero.combinedIncGst, 1.09);
+});
+
+test("Linked supply can be resolved independently of installation and similar names", () => {
+  const product = { id: "light", category: "LT", quantity: 4, price_trade: 100, price_rrp: 140, markup_pct: 30 };
+  const supply = { qty: 4, rate_ex_gst: 100, cost_ex_gst: 400, quoted_to_client_ex_gst: 460, actual_paid_ex_gst: null };
+  const rollup = projectRollup({ lines: [
+    { ...supply, estimate_role: "product_reference" },
+    { ...supply, qty: 1, cost_ex_gst: 250, quoted_to_client_ex_gst: null, estimate_role: "labour" },
+    { ...supply, qty: 1, cost_ex_gst: 50, quoted_to_client_ex_gst: null },
+  ], markupPct: 0.2, variations: [] });
+  const ffe = ffeRollup([product, { ...product, id: "fixture-oven", cost_scope: "trade_package" }]);
+  assert.equal(rollup.allTradesSubtotalExGst, 300);
+  assert.equal(ffe.client_total, 520);
+  assert.equal(wholeJobSummary(rollup, ffe).combinedIncGst, 968);
+});
+
+test("zero trade, RRP placeholder and awaiting price remain explicit choices", () => {
+  const item = { id: "x", category: "LT", quantity: 2, price_trade: 0, price_rrp: 50 };
+  assert.equal(ffeRollup([{ ...item, estimate_basis: "trade" }]).quoted_count, 1);
+  assert.equal(ffeRollup([{ ...item, estimate_basis: "rrp" }]).placeholder_total, 100);
+  assert.equal(ffeRollup([{ ...item, estimate_basis: "awaiting" }]).unpriced_count, 1);
+  assert.equal(ffeRollup([{ ...item, estimate_basis: "excluded" }]).total, 0);
+});
+
+test("product cents reconcile across categories and negative quantities cannot reduce the job", () => {
+  const item = { id: "x", category: "LT", quantity: 0.5, price_trade: 0.01, price_rrp: null };
+  const ffe = ffeRollup([item, {...item, category: "AP"}, {...item, quantity: -5}]);
+  assert.equal(ffe.total, 0.02);
+  assert.equal(ffe.client_total, 0.02);
+  assert.equal(ffe.categories.reduce((sum,c) => sum+c.total,0), ffe.total);
+});
+
+test("unresolved legacy links and ambiguous zero prices are flagged before issue", () => {
+  const item = {id:"item", item_code:"LT-01", category:"LT", quantity:4, price_trade:0, price_rrp:100};
+  const supply = {id:"supply",item_id:"item",description:"Downlight supply"};
+  assert.equal(estimatePricingReview([item],[supply]).length, 2);
+  assert.deepEqual(estimatePricingReview([{...item, estimate_basis:"rrp"}],[{...supply,estimate_role:"product_reference"}]), []);
+  assert.equal(estimatePricingReview([{...item,cost_scope:"trade_package"}],[supply]).length,1);
+  assert.deepEqual(estimatePricingReview([{...item,cost_scope:"trade_package",estimate_package_id:"supply"}],[supply]),[]);
+});
+
+test("displayed row GST shares reconcile to the combined tax after trade GST", () => {
+  const item = {id:"a", category:"LT", quantity:1, price_trade:.05, price_rrp:null};
+  const rows = [item,{...item,id:"b"}];
+  const first = productGstById(rows,new Map(),.01);
+  assert.deepEqual([...first], [["a",.01],["b",0]]);
+  assert.deepEqual(first, productGstById(rows.reverse(),new Map(),.01));
 });

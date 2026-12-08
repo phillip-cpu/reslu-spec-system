@@ -55,6 +55,7 @@ export interface DailyBriefItem {
  *     derived at read time rather than stored.
  */
 export interface DailyBriefItemWithMeta extends DailyBriefItem {
+  disposition_id?: string;
   project: { id: string; name: string; alias: string | null } | null;
   carried_over_label: string | null;
   converted_label: string | null;
