@@ -1,4 +1,4 @@
-import { lineClientPrice, roundMoney } from "./estimate.ts";
+import { estimatePricingReview, lineClientPrice, roundMoney } from "./estimate.ts";
 import type { EstimateVersion } from "../types/phase-12a-a";
 import type { Proposal, ProposalContent } from "../types/proposals";
 import type { SowDocument, SowSectionWithLines } from "../types";
@@ -17,6 +17,10 @@ function price(n: unknown): number {
 export function constructionPrices(version: EstimateVersion): ConstructionPrice[] {
   const s = version.snapshot;
   if (s.rollup.approvedVariationsExGst !== 0) throw new Error("This estimate includes post-contract variations. Use the separate variation workflow.");
+  if (s.products) {
+    const issues = estimatePricingReview(s.products, s.sections.flatMap(section => section.lines));
+    if (issues.length) throw new Error(issues.join(" "));
+  }
   const measurements = new Map(s.measurements.map(m => [m.id, m]));
   const rows = s.sections.map(section => ({
     key: `section:${section.id}`, label: section.name,
@@ -85,24 +89,19 @@ export function buildConstructionContent(input: {
   const gst = roundMoney(subtotal * 0.1), total = roundMoney(subtotal + gst);
   if (total <= 0) throw new Error("The base construction proposal must have a positive selling total.");
   const payments = allocatePayments(selection.payments, total);
-  const labels = { internal: "Internal works", external: "External works", preliminaries: "Shared preliminaries" };
-  const groupTotals = Object.entries(labels).map(([group, label]) => ({ label, ex: roundMoney(prices.filter(p => p.group === group).reduce((n, p) => n + p.selling_ex_gst, 0)) }));
   const optionLines = prices.filter(p => p.group === "option").map(p => `${p.label}: ${money(p.selling_ex_gst)} ex GST + ${money(roundMoney(p.selling_ex_gst * .1))} GST = ${money(roundMoney(p.selling_ex_gst * 1.1))} inc GST. Not included in the base price or payment stages.`);
   const content: ConstructionContent = {
     kind: "construction",
     letter: `Thank you for the opportunity to prepare your construction proposal. Please read this proposal in conjunction with Scope of Works ${sow.revision_label}.`,
     vision: `Generated from estimate ${version.label} and issued scope ${sow.revision_label}. Optional scope is identified separately below and is not included in the base price.`,
     scope_sections: sections.filter(s => selection.scope_groups[s.id] !== "option").map(s => ({ title: `${selection.scope_groups[s.id] === "preliminaries" ? "Shared preliminaries" : selection.scope_groups[s.id] === "external" ? "External works" : "Internal works"} — ${s.heading}`, bullets: s.lines.filter(l => l.kind === "inclusion").map(l => l.text), deliverables: s.lines.filter(l => l.kind === "note").map(l => l.text) })),
-    fees: { mode: "single", stages: [{ label: "Construction selling price", total_inc: total, milestones: [] }], price_lines: [
-      ...groupTotals.map(g => `${g.label}: ${money(g.ex)} ex GST`),
-      `Base subtotal: ${money(subtotal)} ex GST; GST (10%): ${money(gst)}; total: ${money(total)} inc GST.`,
-    ], payment_lines: [
+    fees: { mode: "single", stages: [{ label: "Construction selling price", total_inc: total, milestones: [] }], price_lines: [], payment_lines: [
       ...payments.map(p => `${p.label}: ${p.percentage}% — ${money(p.amount_inc)} inc GST`),
     ] },
     timeline: [{ phase: "Construction programme", duration: "To be agreed with the construction programme" }],
     exclusions: { bullets: [...sections.flatMap(s => s.lines.filter(l => l.kind === "exclusion").map(l => l.text)), ...optionLines, ...sections.filter(s => selection.scope_groups[s.id] === "option").flatMap(s => s.lines.map(l => `OPTION — ${s.heading}: ${l.text}`))], allowance: "Options are excluded from the construction price and require separate acceptance. Refer to the Scope of Works for allowances and selections." },
     terms_md: `Read this proposal in conjunction with Scope of Works ${sow.revision_label}. Post-contract changes require a separate variation identifying the description, price, GST and time effects, with approval tied to the exact version. The original accepted proposal remains unchanged.`,
-    construction: { schema: 1, estimate_version_id: version.id, estimate_label: version.label, sow_id: sow.id, sow_revision: sow.revision_label, source_digest: sourceDigest, previous_proposal_id: previous?.id ?? null, prices, payments, subtotal_ex_gst: subtotal, gst, total_inc: total, estimate_total_inc: price(version.snapshot.wholeJob.combinedIncGst), changes: [] },
+    construction: { schema: 1, summary_pricing: true, estimate_version_id: version.id, estimate_label: version.label, sow_id: sow.id, sow_revision: sow.revision_label, source_digest: sourceDigest, previous_proposal_id: previous?.id ?? null, prices, payments, subtotal_ex_gst: subtotal, gst, total_inc: total, estimate_total_inc: price(version.snapshot.wholeJob.combinedIncGst), changes: [] },
   };
   content.construction.changes = constructionChanges(previous?.content, content);
   // Shared renderers already handle sections, so changes appear identically in HTML and PDF.

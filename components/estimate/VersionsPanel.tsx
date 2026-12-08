@@ -336,7 +336,7 @@ export function VersionSnapshotView({ version }: { version: EstimateVersion }) {
               <div key={line.id} className="flex items-center justify-between px-4 py-2">
                 <p className="text-body text-charcoal">{line.description}</p>
                 <p className="text-body text-charcoal/70">
-                  {line.cost_ex_gst !== null
+                  {line.estimate_role === "product_reference" ? "Supply priced on product" : line.cost_ex_gst !== null
                     ? formatMoney(line.cost_ex_gst)
                     : line.qty !== null && line.rate_ex_gst !== null
                       ? formatMoney(line.qty * line.rate_ex_gst)

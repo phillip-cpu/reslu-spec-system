@@ -49,7 +49,7 @@ export async function loadProjectFfeForecastTiming(
   const [itemsResult, componentsResult, visitsResult, tasksResult, presetResult, requirementData] = await Promise.all([
     supabase
       .from("items")
-      .select("id,project_id,category,lead_time_weeks,ordered_at,cost_scope,price_trade,price_rrp")
+      .select("id,project_id,category,lead_time_weeks,ordered_at,status,cost_scope,price_trade,price_rrp")
       .in("project_id", ids)
       .is("deleted_at", null),
     supabase

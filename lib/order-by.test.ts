@@ -122,3 +122,10 @@ test("the earliest buffered requirement controls a multi-stage item", () => {
   assert.equal(result.works_date, "2026-11-12");
   assert.equal(result.order_by, "2026-10-30");
 });
+
+
+test("already ordered, on-site or installed items do not generate order reminders even when dates are missing", () => {
+  const items = ["Ordered", "On Site", "Installed"].map((status) => ({ id: status, project_id: "project-1", category: "TW", lead_time_weeks: null, ordered_at: null, status }));
+  assert.deepEqual(deriveOrderBy(items, [], [], []), []);
+  assert.deepEqual(missingLeadTimes(items), []);
+});

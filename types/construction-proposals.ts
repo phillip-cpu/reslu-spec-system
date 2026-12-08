@@ -17,6 +17,7 @@ export interface ConstructionPrice {
 }
 export interface ConstructionMetadata {
   schema: 1;
+  summary_pricing?: true;
   variation?: {
     package_id: string;
     accepted_proposal_id: string;

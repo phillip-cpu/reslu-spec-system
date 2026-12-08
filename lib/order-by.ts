@@ -82,6 +82,7 @@ export interface OrderByItemInput {
   category: string; // references categories(prefix), e.g. "TW"
   lead_time_weeks: number | null;
   ordered_at: string | null; // date-only, null = not yet ordered
+  status?: string | null; // legacy records may have status but no date
   cost_scope?: "direct" | "trade_package";
 }
 
@@ -396,7 +397,7 @@ export function deriveOrderBy(
 
   for (const item of items) {
     if (item.cost_scope === "trade_package") continue;
-    if (item.ordered_at) continue; // already ordered — out of scope entirely, per spec.
+    if (item.ordered_at || ["Ordered", "On Site", "Installed"].includes(item.status ?? "")) continue; // already ordered — out of scope entirely, per spec.
 
     // An explicit required-on-site activity is authoritative. It avoids a
     // category-level guess and keeps moving when the linked Work/Timeline
@@ -546,7 +547,7 @@ export function missingLeadTimes(items: OrderByItemInput[]): MissingLeadTimeItem
   const results: MissingLeadTimeItem[] = [];
   for (const item of items) {
     if (item.cost_scope === "trade_package") continue;
-    if (item.ordered_at) continue;
+    if (item.ordered_at || ["Ordered", "On Site", "Installed"].includes(item.status ?? "")) continue;
     if (item.lead_time_weeks === null || item.lead_time_weeks === undefined) {
       results.push({ item_id: item.id, project_id: item.project_id });
     }

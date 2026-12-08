@@ -41,7 +41,7 @@ export function isClosedJobReminder(index: ReturnType<typeof indexClosedJobs>, r
 }
 
 /** Keep reminders visible if this read fails rather than hiding valid work. */
-export async function loadClosedJobIndex(supabase: SupabaseClient) {
+export async function loadClosedJobIndex(supabase: SupabaseClient, requireComplete = false) {
   const projects: ProjectState[] = [];
   const size = 500;
   for (let from = 0; ; from += size) {
@@ -50,6 +50,7 @@ export async function loadClosedJobIndex(supabase: SupabaseClient) {
       .order("id")
       .range(from, from + size - 1);
     if (error) {
+      if (requireComplete) throw new Error("Unable to verify closed jobs before reminder generation");
       console.warn("Unable to load closed jobs for My Work:", error.code);
       return indexClosedJobs([]);
     }

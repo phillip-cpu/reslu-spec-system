@@ -487,6 +487,7 @@ export type QuoteStatus = "Q" | "S" | "NA";
 export type CostLineKind = "standard" | "delivery_allowance";
 
 export interface CostLine {
+  estimate_role?: "unreviewed" | "trade" | "labour" | "product_reference";
   id: string;
   section_id: string;
   project_id: string;
@@ -635,6 +636,7 @@ export interface Invoice {
 export type FfeConfidence = "quoted" | "placeholder" | "unpriced";
 
 export interface FfeCategoryRollup {
+  category_name?: string;
   category: string;
   item_count: number;
   total: number;
@@ -668,7 +670,12 @@ export interface WholeJobSummary {
 }
 
 /** GET /api/projects/[id]/estimate response — sections+lines plus the whole-job rollup. */
+export type EstimateProduct = import("../lib/estimate").FfeItemInput & {
+  name: string; item_code: string; supplier: string | null; estimate_package_id: string | null;
+};
+
 export interface EstimateResponse {
+  ffe_items?: EstimateProduct[];
   sections: CostSectionWithLines[];
   markup_pct: number;
   rollup: {
@@ -705,6 +712,7 @@ export interface EstimateInitResponse {
 
 /** body accepted by PATCH /api/estimate/lines/[id] — all fields optional, partial update. */
 export interface PatchCostLineInput {
+  estimate_role?: CostLine["estimate_role"];
   description?: string;
   qty?: number | null;
   unit?: string | null;
@@ -922,7 +930,7 @@ export interface ProjectOverviewResponse {
   /** Present only for admins — the whole estimate summary is financial
    *  data, per BUILD-SPEC.md "Financial visibility". */
   estimate: {
-    total_inc_gst: number;
+    total_inc_gst: number | null;
     percent_quoted: number;
     variance: number | null;
   } | null;

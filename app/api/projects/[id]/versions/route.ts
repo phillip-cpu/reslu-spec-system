@@ -84,7 +84,7 @@ export async function POST(
   }
   const kind = body.kind === "vm" ? "vm" : "issue";
 
-  const snapshot = await buildLiveSnapshot(supabase, projectId);
+  const snapshot = await buildLiveSnapshot(supabase, projectId, kind === "issue");
   if ("error" in snapshot) {
     return NextResponse.json({ error: snapshot.error }, { status: snapshot.status });
   }

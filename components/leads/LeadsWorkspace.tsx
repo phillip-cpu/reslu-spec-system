@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import clsx from "clsx";
@@ -44,7 +44,7 @@ const EMPTY_ATTENTION: LeadsAttentionResponse = {
  * as-is (see lib/leads.ts buildDashboardSummary, called server-side in
  * app/api/leads/route.ts).
  */
-export function LeadsWorkspace() {
+export function LeadsWorkspace({ initialLead }: { initialLead?: string }) {
   const router = useRouter();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [summary, setSummary] = useState<LeadsDashboardSummary | null>(null);
@@ -55,6 +55,16 @@ export function LeadsWorkspace() {
   const [error, setError] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
+
+  const openedLead = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!initialLead || openedLead.current === initialLead) return;
+    const match = leads.find(lead => lead.id === initialLead);
+    if (match) {
+      openedLead.current = initialLead;
+      setSelectedLead(match);
+    }
+  }, [initialLead, leads]);
 
   const load = useCallback(async () => {
     setLoading(true);

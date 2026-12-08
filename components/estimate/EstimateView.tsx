@@ -13,6 +13,7 @@ import {
   lineProfitLoss,
 } from "@/lib/estimate";
 import { formatMoney } from "./EstimateWorkspace";
+import { EstimateProducts } from "./EstimateProducts";
 import { ItemLinkPicker } from "./ItemLinkPicker";
 import { MeasurementLinkPicker } from "./MeasurementLinkPicker";
 import { ContactLinkPicker } from "./ContactLinkPicker";
@@ -348,7 +349,7 @@ export function EstimateView({
       <div className="sticky top-0 z-10 border border-nearblack bg-cream px-6 py-4 shadow-sm">
         <div className="grid grid-cols-2 gap-x-8 gap-y-2 sm:grid-cols-3 lg:grid-cols-6">
           <SummaryCell
-            label="Internal cost budget"
+            label="Trade cost ex GST"
             value={formatMoney(estimate.rollup.allTradesSubtotalExGst)}
           />
           <SummaryCell
@@ -377,13 +378,13 @@ export function EstimateView({
             value={formatMoney(estimate.rollup.markupExGst)}
           />
           <SummaryCell
-            label="Total to client ex GST"
+            label="Trade selling ex GST"
             value={formatMoney(estimate.rollup.totalToClientExGst)}
           />
           <SummaryCell label="GST (10%)" value={formatMoney(estimate.rollup.gst)} />
         </div>
         <div className="mt-3 border-t border-[#dcd6cc] pt-3">
-          <p className="label-caps mb-1">Total inc GST</p>
+          <p className="label-caps mb-1">Trade subtotal inc GST</p>
           <p className="font-display text-section text-nearblack">
             {formatMoney(estimate.rollup.totalIncGst)}
           </p>
@@ -581,7 +582,8 @@ export function EstimateView({
           duplicated as cost lines (BUILD-SPEC.md "Estimate ↔ Schedule
           integration"). Sits between the trade sections and the
           "Add section" affordance, per the build brief. */}
-      <FfeBlock ffe={estimate.ffe} />
+      {revision || !estimate.ffe_items ? <FfeBlock ffe={estimate.ffe} /> : <EstimateProducts estimate={estimate} onReload={onReload} />}
+      {!revision && !estimate.sections.length && <button onClick={onInitialise} className="underline">Add standard trade sections</button>}
 
       {/* Add section */}
       {addingSection ? (
@@ -1110,15 +1112,12 @@ function LineRow({
               </div>
             )}
           </div>
-          {/* Double-counting rule (BUILD-SPEC.md "Estimate ↔ Schedule
-              integration"): a line linked to a spec register item means
-              this line is labour/install only — the product's own cost
-              is already captured in the FF&E block below, sourced from
-              the item's price_trade/price_rrp. Showing both here would
-              double-count the product cost. */}
           {draft.item_id && (
-            <p className="px-2 pb-1 text-caption text-sand">
-              Labour/install only — product cost in schedule
+            <p className="px-2 pb-1 text-caption text-charcoal/75">
+              {draft.estimate_role === "labour" ? "Labour only"
+                : draft.estimate_role === "product_reference" ? "Supply priced on linked product"
+                : draft.estimate_role === "trade" ? "Trade package charge"
+                : "Linked product · review pricing responsibility"}
             </p>
           )}
           {/* Address Book chip — BUILD-SPEC.md "Link points": "selecting

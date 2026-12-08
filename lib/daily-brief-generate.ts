@@ -1,3 +1,4 @@
+import { isClosedJobReminder, loadClosedJobIndex } from "@/lib/closed-job-reminders";
 // ============================================================
 // RESLU Spec System — Daily Brief generator orchestration (migration
 // 041). This is the ONE Supabase-touching module for the generator —
@@ -104,17 +105,22 @@ export async function generateDailyBrief(
   now: Date = new Date()
 ): Promise<GenerateDailyBriefResult> {
   const briefDate = adelaideToday(now);
+  const closed = await loadClosedJobIndex(supabase, true);
   const candidates: DailyBriefCandidate[] = [];
 
   // Schedule/occasion rows describe a specific day. If somebody did not tick
   // yesterday's event, it must not carry over as if it were still upcoming.
-  const { error: staleAgendaError } = await supabase
-    .from("daily_brief_items")
-    .update({ status: "done", acknowledged_at: now.toISOString() })
-    .in("source", ["calendar", "birthday"])
-    .eq("status", "open")
-    .lt("brief_date", briefDate);
-  if (staleAgendaError) throw new Error(`Morning agenda cleanup failed: ${staleAgendaError.message}`);
+  const { data: staleAgenda, error: agendaReadError } = await supabase.from("daily_brief_items")
+    .select("id,project_id,link_href").in("source", ["calendar", "birthday"])
+    .eq("status", "open").lt("brief_date", briefDate);
+  if (agendaReadError) throw new Error("Could not check expired agenda entries");
+  const staleIds = (staleAgenda ?? []).filter(row => !isClosedJobReminder(closed, row)).map(row => row.id);
+  if (staleIds.length) {
+    const { error } = await supabase.from("daily_brief_items")
+      .update({ status: "done", acknowledged_at: now.toISOString() }).in("id", staleIds)
+      .eq("status", "open").lt("brief_date", briefDate);
+    if (error) throw new Error(`Morning agenda cleanup failed: ${error.message}`);
+  }
 
   // ---- Existing OPEN items, fetched once up front (dedupe lookback
   // window is 7 days — pad one extra day for safety around the
@@ -173,7 +179,7 @@ export async function generateDailyBrief(
   // matched preset) grouping GET /api/my-work's own source #9 uses. ----
   const { data: unorderedItems } = await supabase
     .from("items")
-    .select("id,project_id,category,lead_time_weeks,ordered_at,cost_scope")
+    .select("id,project_id,category,lead_time_weeks,ordered_at,status,cost_scope")
     .is("deleted_at", null)
     .is("ordered_at", null);
   const itemRows = (unorderedItems ?? []) as OrderByItemInput[];
@@ -269,7 +275,8 @@ export async function generateDailyBrief(
   // site_visits_upcoming are NOT brief material — those already have
   // their own dedicated My Work source (#2) and Leads-page surfacing). ----
   const { data: leadRows } = await supabase.from("leads").select("*").is("deleted_at", null);
-  const typedLeads = (leadRows ?? []) as Lead[];
+  const typedLeads = ((leadRows ?? []) as Lead[]).filter(lead =>
+    !isClosedJobReminder(closed, { project_id: lead.project_id, lead_id: lead.id }));
   const stageTrackedIds = typedLeads
     .filter((l) => l.stage === "Proposal Sent" || l.stage === "Awaiting to Send Proposal")
     .map((l) => l.id);
@@ -354,7 +361,7 @@ export async function generateDailyBrief(
       .lt("starts_at", broadEnd),
     supabase
       .from("leads")
-      .select("id,surname_project,site_visit_date")
+      .select("id,project_id,surname_project,site_visit_date")
       .is("deleted_at", null)
       .gte("site_visit_date", broadStart)
       .lt("site_visit_date", broadEnd),
@@ -398,7 +405,8 @@ export async function generateDailyBrief(
         project_id: event.project_id,
       })),
     ...(leadVisits ?? [])
-      .filter((lead) => lead.site_visit_date && isOnAdelaideDate(lead.site_visit_date, briefDate))
+      .filter((lead) => lead.site_visit_date && isOnAdelaideDate(lead.site_visit_date, briefDate) &&
+        !isClosedJobReminder(closed, { project_id: lead.project_id, lead_id: lead.id }))
       .map((lead) => ({
         id: `lead-visit-${lead.id}`,
         title: `${formatAdelaideEventTime(lead.site_visit_date as string)} · Site visit — ${lead.surname_project}`,
@@ -446,9 +454,9 @@ export async function generateDailyBrief(
   // twice from two different candidate builders) is also applied —
   // shouldn't normally happen given each builder's own grouping, but
   // costs nothing to guard. ----
-  const afterExistingDedupe = dedupeCandidates(candidates, existing, now);
+  const afterExistingDedupe = dedupeCandidates(candidates.filter(c => !isClosedJobReminder(closed, c)), existing, now);
   const seen = new Set<string>();
-  const rowsToInsert: { brief_date: string; title: string; source: DailyBriefSource; link_href: string; status: "open"; created_by_kind: "system"; project_id: string | null }[] = [];
+  const rowsToInsert: { brief_date: string; title: string; source: DailyBriefSource; link_href: string; generation_guard: true; status: "open"; created_by_kind: "system"; project_id: string | null }[] = [];
   const bySource: Partial<Record<DailyBriefSource, number>> = {};
 
   for (const c of afterExistingDedupe) {
@@ -456,6 +464,7 @@ export async function generateDailyBrief(
     if (seen.has(key)) continue;
     seen.add(key);
     rowsToInsert.push({
+      generation_guard: true,
       brief_date: briefDate,
       title: c.title,
       source: c.source,
@@ -464,13 +473,15 @@ export async function generateDailyBrief(
       created_by_kind: "system",
       project_id: c.project_id,
     });
-    bySource[c.source] = (bySource[c.source] ?? 0) + 1;
   }
 
-  if (rowsToInsert.length > 0) {
-    const { error } = await supabase.from("daily_brief_items").insert(rowsToInsert);
-    if (error) throw new Error(`Daily Brief generator insert failed: ${error.message}`);
+  if (!rowsToInsert.length) return { brief_date: briefDate, created: 0, by_source: bySource };
+  const { data, error } = await supabase.from("daily_brief_items")
+    .upsert(rowsToInsert, { onConflict: "source,link_href,generation_guard", ignoreDuplicates: true }).select("source");
+  if (error) throw new Error(`Daily Brief generator insert failed: ${error.message}`);
+  for (const row of data ?? []) {
+    const source = row.source as DailyBriefSource;
+    bySource[source] = (bySource[source] ?? 0) + 1;
   }
-
-  return { brief_date: briefDate, created: rowsToInsert.length, by_source: bySource };
+  return { brief_date: briefDate, created: data?.length ?? 0, by_source: bySource };
 }

@@ -101,7 +101,7 @@ export function revisionSnapshot(p: JobRevisionPayload, originIds = false): Esti
 export function cloneRevision(p: JobRevisionPayload, uuid: ()=>string): JobRevisionPayload {
   validatePayload(p);
   const ids = new Map(ownedRows(p).map(r=>[r.id,uuid()]));
-  const links = new Set(['id','section_id','group_id','measurement_id','item_id','sow_id','parent_item_id','option_id']);
+  const links = new Set(['id','section_id','group_id','measurement_id','item_id','sow_id','parent_item_id','option_id','estimate_package_id']);
   function copy(value: unknown): unknown {
     if (Array.isArray(value)) return value.map(copy);
     if (!value || typeof value !== 'object') return value;

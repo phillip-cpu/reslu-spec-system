@@ -93,6 +93,8 @@ const EDITABLE_FIELDS = new Set([
   "brand",
   "quantity",
   "cost_scope",
+  "estimate_basis",
+  "estimate_package_id",
   "unit",
   "location",
   "application_note",
@@ -142,7 +144,7 @@ const EDITABLE_FIELDS = new Set([
  * price, not the negotiated trade cost (same distinction the library
  * API draws).
  */
-const FINANCIAL_FIELDS = new Set(["price_trade", "markup_pct", "trade_price_received_at"]);
+const FINANCIAL_FIELDS = new Set(["estimate_basis", "estimate_package_id", "price_trade", "markup_pct", "trade_price_received_at"]);
 
 function stripFinancials<T extends Record<string, unknown>>(item: T): T {
   const clone = { ...item };
@@ -323,6 +325,9 @@ export async function PATCH(
       continue;
     }
 
+    if (key === "estimate_basis" && !["auto", "trade", "rrp", "awaiting", "excluded"].includes(String(raw))) {
+      return NextResponse.json({error: "Choose a valid estimate pricing basis"}, {status: 400});
+    }
     if (key === "cost_scope") {
       if (raw !== "direct" && raw !== "trade_package") {
         return NextResponse.json(
@@ -339,7 +344,7 @@ export async function PATCH(
         update[key] = null;
       } else {
         const n = Number(raw);
-        if (Number.isNaN(n)) {
+        if (!Number.isFinite(n) || (key === "quantity" && n < 0)) {
           return NextResponse.json(
             { error: `${key} must be a number` },
             { status: 400 }
@@ -464,7 +469,7 @@ export async function PATCH(
     // 23505 = unique_violation (belt-and-braces: the pre-check above
     // should already have caught an item_code clash, but a concurrent
     // write between the check and this update is still possible).
-    const status = error.code === "23505" ? 409 : error.code === "23503" ? 400 : 500;
+    const status = error.code === "23505" ? 409 : ["23503", "23514", "22P02"].includes(error.code) ? 400 : 500;
     return NextResponse.json({ error: error.message }, { status });
   }
   if (!item) {

@@ -12,7 +12,9 @@ test("projects selling prices, includes override, separates options and scope, e
   assert.equal(result.construction.gst, 32);
   assert.equal(result.construction.estimate_total_inc, 363);
   assert.deepEqual(result.construction.prices.map(p => p.selling_ex_gst), [100,200,20,10]);
-  assert.ok(result.fees.price_lines?.includes("Shared preliminaries: $20.00 ex GST"));
+  assert.deepEqual(result.fees.price_lines, []);
+  assert.equal(result.fees.stages.length, 1);
+  assert.equal(result.fees.stages[0].total_inc, 352);
   assert.ok(!JSON.stringify(result.scope_sections).includes("Optional appliance"));
   assert.ok(JSON.stringify(result.exclusions).includes("OPTION — Appliance option"));
   for (const field of ["cost_ex_gst", "markup", "margin", "actual_paid", "rate_ex_gst", "SECRET-SUPPLIER"]) assert.ok(!JSON.stringify(result).includes(field), field);

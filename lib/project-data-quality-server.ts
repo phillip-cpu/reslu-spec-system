@@ -127,6 +127,7 @@ export async function loadProjectDataQuality(
     category: item.category,
     lead_time_weeks: item.lead_time_weeks,
     ordered_at: item.ordered_at,
+    status: item.status,
     cost_scope: item.cost_scope,
   }));
   const presets = resolveExportPresets(presetResult.data?.value);

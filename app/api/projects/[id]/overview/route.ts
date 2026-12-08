@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getUserRole } from "@/lib/auth";
-import { projectRollup, sectionRollup, ffeRollup, wholeJobSummary } from "@/lib/estimate";
+import { estimatePricingReview, projectRollup, sectionRollup, ffeRollup, wholeJobSummary } from "@/lib/estimate";
 import { TRACKED_DOCUMENT_KINDS, documentStatusFor } from "@/lib/sow";
 import type {
   ApprovalEvent,
@@ -53,7 +53,7 @@ export async function GET(
   ] = await Promise.all([
     supabase
       .from("items")
-      .select("id, status, client_approved, client_flagged, category, quantity, price_trade, price_rrp, markup_pct, cost_scope, measurement_id, wastage_pct, coverage_per_unit")
+      .select("id, status, client_approved, client_flagged, category, quantity, price_trade, price_rrp, markup_pct, estimate_basis, estimate_package_id, cost_scope, measurement_id, wastage_pct, coverage_per_unit")
       .eq("project_id", projectId)
       .is("deleted_at", null),
     supabase
@@ -186,6 +186,7 @@ export async function GET(
         price_trade: it.price_trade,
         price_rrp: it.price_rrp,
         markup_pct: it.markup_pct,
+        estimate_basis: it.estimate_basis,
         cost_scope: it.cost_scope,
         measurement_id: it.measurement_id,
         wastage_pct: it.wastage_pct,
@@ -201,7 +202,7 @@ export async function GET(
         : 0;
 
     estimate = {
-      total_inc_gst: wholeJob.combinedIncGst,
+      total_inc_gst: estimatePricingReview(items ?? [], allLines).length ? null : wholeJob.combinedIncGst,
       percent_quoted: percentQuoted,
       variance:
         rollup.quotedExGst > 0 || rollup.actualExGst > 0

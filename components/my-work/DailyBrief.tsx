@@ -17,20 +17,12 @@ import type { BriefResponse, DailyBriefItemWithMeta, DailyBriefSource } from "@/
  * MyWorkWorkspace already hides the lead_follow_up/ordering_due
  * sources from a non-admin without a visible "you can't see this" note.
  */
-const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-function formatDateHeader(d: Date): string {
-  return `${WEEKDAYS[d.getDay()]}, ${d.getDate()} ${SHORT_MONTHS[d.getMonth()]}`;
+function formatDateHeader(date: Date): string {
+  return new Intl.DateTimeFormat("en-AU", { weekday: "long", day: "numeric", month: "short", timeZone: "Australia/Adelaide" }).format(date);
 }
 
 function formatRefreshedAt(iso: string): string {
-  const d = new Date(iso);
-  const h = d.getHours();
-  const m = d.getMinutes();
-  const period = h < 12 ? "am" : "pm";
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${String(m).padStart(2, "0")}${period}`;
+  return new Intl.DateTimeFormat("en-AU", { hour: "numeric", minute: "2-digit", timeZone: "Australia/Adelaide" }).format(new Date(iso));
 }
 
 const SOURCE_LABEL: Record<DailyBriefSource, string> = {
@@ -64,33 +56,12 @@ interface ProjectOption {
   alias: string | null;
 }
 
-export function DailyBrief() {
-  const [data, setData] = useState<BriefResponse | null>(null);
-  const [forbidden, setForbidden] = useState(false);
+export function DailyBrief({ initial, onUpdate }: { initial: BriefResponse; onUpdate: (feed: import("@/types/phase-12a-b").MyWorkResponse) => void }) {
+  const [data, setData] = useState<BriefResponse>(initial);
   const [error, setError] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectOption[] | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/brief")
-      .then(async (res) => {
-        if (res.status === 403) {
-          if (!cancelled) setForbidden(true);
-          return null;
-        }
-        if (!res.ok) throw new Error((await res.json()).error ?? "Could not load the Daily Brief.");
-        return res.json();
-      })
-      .then((body) => {
-        if (!cancelled && body) setData(body);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load the Daily Brief.");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  useEffect(() => setData(initial), [initial]);
 
   function ensureProjectsLoaded() {
     if (projects !== null) return;
@@ -124,6 +95,18 @@ export function DailyBrief() {
     } catch (err) {
       setData(prev);
       setError(err instanceof Error ? err.message : "Could not update this item.");
+    }
+  }
+
+  async function dismiss(item: DailyBriefItemWithMeta) {
+    try {
+      const res = await fetch("/api/my-work", { method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "brief_alert", id: item.disposition_id ?? item.id, condition_version: item.created_at, state: "dismissed" }) });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "Could not dismiss alert.");
+      onUpdate(body);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not dismiss alert.");
     }
   }
 
@@ -186,7 +169,6 @@ export function DailyBrief() {
     }
   }
 
-  if (forbidden) return null;
 
   // Use the fetched server timestamp only after data arrives. Rendering
   // `new Date()` during SSR let UTC and Adelaide disagree around midnight,
@@ -234,7 +216,7 @@ export function DailyBrief() {
                 items={agendaItems}
                 projects={projects}
                 onEnsureProjects={ensureProjectsLoaded}
-                onToggle={toggleStatus}
+                onDismiss={dismiss} onToggle={toggleStatus}
                 onConvert={convert}
               />
             )}
@@ -244,7 +226,7 @@ export function DailyBrief() {
               items={firstUpItems}
               projects={projects}
               onEnsureProjects={ensureProjectsLoaded}
-              onToggle={toggleStatus}
+              onDismiss={dismiss} onToggle={toggleStatus}
               onConvert={convert}
             />
             {remainingItems.length > 0 && (
@@ -254,7 +236,7 @@ export function DailyBrief() {
                 items={remainingItems}
                 projects={projects}
                 onEnsureProjects={ensureProjectsLoaded}
-                onToggle={toggleStatus}
+                onDismiss={dismiss} onToggle={toggleStatus}
                 onConvert={convert}
               />
             )}
@@ -277,6 +259,7 @@ function BriefGroup({
   items,
   projects,
   onEnsureProjects,
+  onDismiss,
   onToggle,
   onConvert,
 }: {
@@ -285,6 +268,7 @@ function BriefGroup({
   items: DailyBriefItemWithMeta[];
   projects: ProjectOption[] | null;
   onEnsureProjects: () => void;
+  onDismiss: (item: DailyBriefItemWithMeta) => void;
   onToggle: (item: DailyBriefItemWithMeta) => void;
   onConvert: (item: DailyBriefItemWithMeta, projectId: string | null) => void;
 }) {
@@ -301,6 +285,7 @@ function BriefGroup({
             item={item}
             projects={projects}
             onEnsureProjects={onEnsureProjects}
+            onDismiss={() => onDismiss(item)}
             onToggle={() => onToggle(item)}
             onConvert={(projectId) => onConvert(item, projectId)}
           />
@@ -314,12 +299,14 @@ function BriefRow({
   item,
   projects,
   onEnsureProjects,
+  onDismiss,
   onToggle,
   onConvert,
 }: {
   item: DailyBriefItemWithMeta;
   projects: ProjectOption[] | null;
   onEnsureProjects: () => void;
+  onDismiss: () => void;
   onToggle: () => void;
   onConvert: (projectId: string | null) => void;
 }) {
@@ -330,11 +317,13 @@ function BriefRow({
     <li className="flex flex-wrap items-start gap-2.5 border border-[#e5e0d6] bg-white px-3 py-2">
       <input
         type="checkbox"
+        aria-label={`Mark ${item.title} handled for the team`}
         checked={false}
         onChange={onToggle}
         className="mt-0.5 h-3.5 w-3.5 shrink-0"
       />
 
+      <button type="button" className="text-caption underline" onClick={onDismiss}>Dismiss for me</button>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="label-caps shrink-0 bg-nearblack px-1.5 py-0.5 !text-white">
@@ -369,12 +358,13 @@ function BriefRow({
             <button
               type="button"
               onClick={() => {
+                if (item.source === "invoice") { onConvert(null); return; }
                 onEnsureProjects();
                 setPickerOpen((o) => !o);
               }}
               className="border border-[#c9c2b4] px-1.5 py-1 text-caption text-charcoal hover:border-nearblack"
             >
-              Add to project →
+              {item.source === "invoice" ? "Add to My Work →" : "Add to project →"}
             </button>
             {pickerOpen && (
               <ProjectPickerPopover
