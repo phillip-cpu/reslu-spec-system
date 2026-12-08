@@ -9,8 +9,7 @@ import { deriveOrderBy, formatOrderByWorksDate, missingLeadTimes, type OrderByCo
 import { isDoneColumnName } from "@/lib/board-constants";
 import { FALLBACK_CPD_DEFAULTS, computeCpdYearWindow, formatPoints, isBehindPace, sumPoints } from "@/lib/cpd";
 import { isBookingRequestFollowupDue } from "@/lib/trade-booking";
-import { isProposalFollowupDue } from "@/lib/proposals";
-import { suppressProposalFollowupForLeadStage } from "@/lib/proposal-followups";
+import { proposalReminderDate, suppressProposalFollowupForLeadStage } from "@/lib/proposal-followups";
 import { quoteRequestFollowup } from "@/lib/supplier-quotes";
 import type { CpdDefaults } from "@/types/cpd";
 import type { MyWorkItem, MyWorkResponse } from "@/types/phase-12a-b";
@@ -783,15 +782,15 @@ export async function GET() {
       .eq("status", "sent")
       .not("sent_at", "is", null);
 
-    const dueProposals = (sentProposals ?? []).filter((p) => isProposalFollowupDue(p));
+    const pendingProposals = sentProposals ?? [];
 
-    if (dueProposals.length > 0) {
-      const proposalLeadIds = [...new Set(dueProposals.map((p) => p.lead_id).filter(Boolean))] as string[];
-      const proposalProjectIds = [...new Set(dueProposals.map((p) => p.project_id).filter(Boolean))] as string[];
+    if (pendingProposals.length > 0) {
+      const proposalLeadIds = [...new Set(pendingProposals.map((p) => p.lead_id).filter(Boolean))] as string[];
+      const proposalProjectIds = [...new Set(pendingProposals.map((p) => p.project_id).filter(Boolean))] as string[];
       const [{ data: proposalLeads }, { data: proposalProjects }] = await Promise.all([
         proposalLeadIds.length
-          ? supabase.from("leads").select("id,surname_project,stage").in("id", proposalLeadIds)
-          : Promise.resolve({ data: [] as { id: string; surname_project: string; stage: string }[] }),
+          ? supabase.from("leads").select("id,surname_project,stage,follow_up_date").in("id", proposalLeadIds)
+          : Promise.resolve({ data: [] as { id: string; surname_project: string; stage: string; follow_up_date: string | null }[] }),
         proposalProjectIds.length
           ? supabase.from("projects").select("id,name,alias").in("id", proposalProjectIds)
           : Promise.resolve({ data: [] as { id: string; name: string; alias: string | null }[] }),
@@ -799,7 +798,7 @@ export async function GET() {
       const proposalLeadById = new Map((proposalLeads ?? []).map((l) => [l.id, l]));
       const proposalProjectById = new Map((proposalProjects ?? []).map((p) => [p.id, p]));
 
-      for (const p of dueProposals) {
+      for (const p of pendingProposals) {
         if (isClosedJobReminder(closedJobs, p)) continue;
         const project = p.project_id ? proposalProjectById.get(p.project_id) : null;
         const lead = p.lead_id ? proposalLeadById.get(p.lead_id) : null;
@@ -808,13 +807,15 @@ export async function GET() {
         // proposal as part of the stage change; keep this read-side
         // guard as defence against stale/pre-migration records.
         if (suppressProposalFollowupForLeadStage(lead?.stage)) continue;
+        const due = proposalReminderDate(p, lead?.follow_up_date);
+        if (!due) continue;
         const residence = project?.name ?? lead?.surname_project ?? "Fee proposal";
         items.push({
           kind: "proposal_followup",
           id: p.id,
           title: `${residence} hasn't signed — fee proposal`,
           project: project ? { id: project.id, name: project.name, alias: project.alias } : null,
-          due: p.sent_at ? p.sent_at.slice(0, 10) : null,
+          due,
           href: `/proposals/${p.id}`,
           meta: "Sent, not yet accepted",
         });
