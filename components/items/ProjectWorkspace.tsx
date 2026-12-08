@@ -236,6 +236,25 @@ export function ProjectWorkspace({
   }
 
   const focusedItem = items.find((item) => item.id === focusItemId);
+  const requestedId = focusedItem?.id;
+  const [focusRequest, repeatFocus] = useState(0);
+
+  useEffect(() => {
+    if (view !== "procurement" || !requestedId) return;
+    const row = document.getElementById(`focus-decision_overdue-${requestedId}`);
+    if (!row) return;
+    const frame = requestAnimationFrame(() => {
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      row.scrollIntoView({ block: "center", behavior: reducedMotion ? "instant" : "smooth" });
+      row.classList.add("procurement-requested-row");
+    });
+    const timer = window.setTimeout(() => row.classList.remove("procurement-requested-row"), 3000);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      row.classList.remove("procurement-requested-row");
+    };
+  }, [requestedId, view, focusRequest]);
 
   return (
     <div className="space-y-6">
@@ -295,7 +314,7 @@ export function ProjectWorkspace({
             {focusedItem ? (<>
               <p className="label-caps">Requested procurement item</p>
               <p className="mt-1 text-body">{focusedItem.item_code} · {focusedItem.name} · {focusedItem.status}</p>
-              <a className="text-caption underline" href={`#focus-decision_overdue-${focusedItem.id}`}>View item in procurement schedule ↓</a>
+              <button type="button" className="text-caption underline" onClick={() => repeatFocus(request => request + 1)}>View item in procurement schedule ↓</button>
             </>) : <p className="text-body">This procurement item is no longer in the project register.</p>}
           </div>
         )}

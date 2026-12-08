@@ -31,7 +31,8 @@ export function FocusOnLoad() {
   const focus = searchParams.get("focus");
 
   useEffect(() => {
-    if (!focus) return;
+    // The procurement workspace reveals its requested row once the items render.
+    if (!focus || focus.startsWith("ordering_due-")) return;
 
     const id = `focus-${focus}`;
     const target = document.getElementById(id);
@@ -84,8 +85,7 @@ export function FocusOnLoad() {
     next.delete("focus");
     const nextQuery = next.toString();
     const url = nextQuery ? `${window.location.pathname}?${nextQuery}` : window.location.pathname;
-    // Keep procurement focus in the URL so the requested item context remains visible.
-    if (!focus.startsWith("ordering_due-")) router.replace(url, { scroll: false });
+    router.replace(url, { scroll: false });
 
     return () => {
       cancelAnimationFrame(raf1);
