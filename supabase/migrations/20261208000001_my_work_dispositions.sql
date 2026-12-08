@@ -13,6 +13,8 @@ create table public.my_work_dispositions (
 alter table public.my_work_dispositions enable row level security;
 create policy own_dispositions on public.my_work_dispositions for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+-- Migration 002 grants broad default table privileges; limit personal history to row-level operations.
+revoke all on public.my_work_dispositions from authenticated;
 grant select, insert, update, delete on public.my_work_dispositions to authenticated;
 revoke all on public.my_work_dispositions from anon;
 
