@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { suppressProposalFollowupForLeadStage } from "./proposal-followups.ts";
+import { proposalReminderDate, suppressProposalFollowupForLeadStage } from "./proposal-followups.ts";
 
 const migration = readFileSync(
   new URL(
@@ -35,4 +35,17 @@ test("lost-lead migration closes outstanding proposals and queued sends", () => 
     migration,
     /l\.stage = 'Lead Lost'[\s\S]+p\.status in \('draft', 'sent'\)/
   );
+});
+
+test("unsigned reminders use the saved lead date and preserve the unscheduled five-day rule", () => {
+  const now = new Date("2026-12-08T01:00:00Z");
+  const unsigned = { status: "sent", sent_at: "2026-11-20T01:00:00Z" };
+  for (const date of ["2026-12-15", "2026-12-18"]) {
+    assert.equal(proposalReminderDate(unsigned, date, now), date);
+    assert.equal(proposalReminderDate({ ...unsigned, status: "accepted" }, date, now), null);
+  }
+  assert.equal(proposalReminderDate(unsigned, null, now), "2026-11-20");
+  const recent = { status: "sent", sent_at: "2026-12-07T14:00:00Z" };
+  assert.equal(proposalReminderDate(recent, "2026-12-07", now), null);
+  assert.equal(proposalReminderDate(recent, "2026-12-15", now), "2026-12-15");
 });
