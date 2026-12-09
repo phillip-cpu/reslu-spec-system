@@ -1,3 +1,4 @@
+import { adelaideDateOnly } from "./morning-brief.ts";
 // ============================================================
 // RESLU Spec System — Order-by engine (Phillip, 8 July 2026).
 // BUILD-SPEC.md "Order-by engine — product deadlines from trade
@@ -82,6 +83,7 @@ export interface OrderByItemInput {
   category: string; // references categories(prefix), e.g. "TW"
   lead_time_weeks: number | null;
   ordered_at: string | null; // date-only, null = not yet ordered
+  delivered_at?: string | null;
   status?: string | null; // legacy records may have status but no date
   cost_scope?: "direct" | "trade_package";
 }
@@ -135,44 +137,14 @@ export interface OrderByResult {
 }
 
 // ------------------------------------------------------------
-// Date math — date-only comparison, no time-of-day drift.
-//
-// Every date this module handles is a DATE-ONLY string (yyyy-mm-dd,
-// straight off a Postgres `date` column — trade_visits.start_date,
-// board_tasks.booking_date, items.ordered_at). There is deliberately
-// NO timestamp/time-of-day anywhere in this derivation, so unlike
-// ProcurementView.tsx's riskFlag() (which anchors "today" to an
-// explicit Australia/Adelaide calendar date via Intl.DateTimeFormat to
-// avoid a server/client hydration mismatch when comparing a DATE
-// column against a client-rendered "today"), this module parses every
-// date as UTC-midnight-of-that-calendar-day (`Date.UTC`) and, when it
-// needs "today" (only for status classification — due_soon/overdue),
-// takes an explicit `now: Date` parameter from the caller (default
-// `new Date()`) and truncates it via `Date.UTC` on ITS OWN calendar
-// date components — this mirrors lib/board-cockpit.ts's
-// isDateOnlyPast()/todayUtcMidnight() helpers exactly (same file-
-// family, same "runtime-timezone-independent once you commit to UTC
-// day-boundaries" reasoning), not lib/item-quantity.ts or
-// ProcurementView's own Adelaide-anchored variant — those two
-// conventions coexist elsewhere in this codebase for different
-// reasons (see riskFlag()'s own doc comment on the server/client
-// hydration bug it fixes), and this module's ALL-SERVER-SIDE-DERIVED
-// (ProcurementView never runs this logic in a place where hydration
-// mismatch is possible — see wiring notes in ProcurementView.tsx)
-// usage make the simpler Date.UTC-only approach sufficient here. A
-// caller rendering this module's date STRINGS in the browser (e.g. the
-// "red if overdue" chip colour) recomputes overdue-ness from the
-// already-serialised `status` field this module returns, never
-// re-parses `order_by` client-side — so there is no drift surface.
-// ------------------------------------------------------------
-
+// Subtract whole calendar days. Classify deadlines against today in Adelaide.
 function parseDateOnly(s: string): number {
   const [y, m, d] = s.split("-").map(Number);
   return Date.UTC(y, m - 1, d);
 }
 
 function todayUtcMidnight(now: Date): number {
-  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return parseDateOnly(adelaideDateOnly(now));
 }
 
 function formatDateOnly(ms: number): string {
@@ -397,7 +369,7 @@ export function deriveOrderBy(
 
   for (const item of items) {
     if (item.cost_scope === "trade_package") continue;
-    if (item.ordered_at || ["Ordered", "On Site", "Installed"].includes(item.status ?? "")) continue; // already ordered — out of scope entirely, per spec.
+    if (item.ordered_at || item.delivered_at || ["Ordered", "Delivered", "On Site", "Installed"].includes(item.status ?? "")) continue; // already ordered — out of scope entirely, per spec.
 
     // An explicit required-on-site activity is authoritative. It avoids a
     // category-level guess and keeps moving when the linked Work/Timeline
@@ -547,7 +519,7 @@ export function missingLeadTimes(items: OrderByItemInput[]): MissingLeadTimeItem
   const results: MissingLeadTimeItem[] = [];
   for (const item of items) {
     if (item.cost_scope === "trade_package") continue;
-    if (item.ordered_at || ["Ordered", "On Site", "Installed"].includes(item.status ?? "")) continue;
+    if (item.ordered_at || item.delivered_at || ["Ordered", "Delivered", "On Site", "Installed"].includes(item.status ?? "")) continue;
     if (item.lead_time_weeks === null || item.lead_time_weeks === undefined) {
       results.push({ item_id: item.id, project_id: item.project_id });
     }

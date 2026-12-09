@@ -1,3 +1,4 @@
+import { currentBriefRows } from "@/lib/released-order-timing";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildMorningBriefNotificationContent, rankMorningBriefItems } from "@/lib/morning-brief";
 import { sendPushToUsers, type PushFanoutResult } from "@/lib/push";
@@ -7,6 +8,8 @@ interface OpenBriefRow {
   id: string;
   source: DailyBriefSource;
   title: string;
+  link_href: string | null;
+  created_by_kind: string;
   brief_date: string;
   created_at: string;
 }
@@ -46,11 +49,11 @@ export async function notifyMorningBrief(
   const push = emptyPushResult();
   const { data: rows, error: rowsError } = await supabase
     .from("daily_brief_items")
-    .select("id,source,title,brief_date,created_at")
+    .select("id,source,title,link_href,created_by_kind,brief_date,created_at")
     .eq("status", "open");
   if (rowsError) throw new Error(`Morning Brief notification query failed: ${rowsError.message}`);
 
-  const ranked = rankMorningBriefItems((rows ?? []) as OpenBriefRow[], now);
+  const ranked = rankMorningBriefItems(await currentBriefRows(supabase, (rows ?? []) as OpenBriefRow[], now), now);
   if (ranked.length === 0) {
     return {
       notifications_created: 0,

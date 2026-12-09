@@ -1,3 +1,4 @@
+import { currentBriefRows } from "@/lib/released-order-timing";
 import { isClosedJobReminder, type loadClosedJobIndex } from "@/lib/closed-job-reminders";
 import { carriedOverLabel } from "@/lib/daily-brief";
 import { rankMorningBriefItems } from "@/lib/morning-brief";
@@ -26,8 +27,8 @@ export async function loadBrief(supabase: SupabaseClient, closedJobs: Awaited<Re
   if (openError) {
     throw new Error("Could not load Daily Brief");
   }
-  const rows = (openRows ?? []) as DailyBriefItem[];
   const refreshedAt = new Date();
+  const rows = await currentBriefRows(supabase, (openRows ?? []) as DailyBriefItem[], refreshedAt);
   const seen = new Set<string>();
   const active = rows.filter(row => {
     if (isClosedJobReminder(closedJobs, row)) return false;

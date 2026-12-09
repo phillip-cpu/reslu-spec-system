@@ -1,3 +1,4 @@
+import { loadReleasedBriefCandidates } from "@/lib/released-order-timing";
 import { isClosedJobReminder, loadClosedJobIndex } from "@/lib/closed-job-reminders";
 // ============================================================
 // RESLU Spec System — Daily Brief generator orchestration (migration
@@ -22,22 +23,14 @@ import { isClosedJobReminder, loadClosedJobIndex } from "@/lib/closed-job-remind
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { computeBookingsOverdue, type BookingsOverdueSourceTask } from "@/lib/board-cockpit";
-import {
-  deriveOrderBy,
-  type OrderByContactInput,
-  type OrderByItemInput,
-  type WorksDateSource,
-} from "@/lib/order-by";
 import { computeAttentionGroups } from "@/lib/leads";
 import { computeInsuranceStatus } from "@/lib/insurance";
-import { resolveExportPresets } from "@/lib/export-presets";
 import {
   buildBookingCandidates,
   buildBirthdayCandidates,
   buildCalendarCandidates,
   buildInsuranceCandidates,
   buildLeadCandidates,
-  buildOrderingCandidates,
   buildTradeProposalCandidates,
   dedupeCandidates,
   type DailyBriefCandidate,
@@ -46,7 +39,6 @@ import {
 } from "@/lib/daily-brief";
 import { birthdayMatchesDate } from "@/lib/birthdays";
 import type { Lead, LeadStageEvent } from "@/types";
-import { loadItemScheduleRequirementData } from "@/lib/item-schedule-requirements-server";
 
 export interface GenerateDailyBriefResult {
   brief_date: string;
@@ -177,98 +169,7 @@ export async function generateDailyBrief(
 
   // ---- 2. source: ordering — ordering_due rollup, same (project,
   // matched preset) grouping GET /api/my-work's own source #9 uses. ----
-  const { data: unorderedItems } = await supabase
-    .from("items")
-    .select("id,project_id,category,lead_time_weeks,ordered_at,status,cost_scope")
-    .is("deleted_at", null)
-    .is("ordered_at", null);
-  const itemRows = (unorderedItems ?? []) as OrderByItemInput[];
-
-  if (itemRows.length > 0) {
-    const projectIds = [...new Set(itemRows.map((i) => i.project_id))];
-    const [{ data: presetSetting }, { data: allVisits }, { data: allBookedTasks }, requirementData] = await Promise.all([
-      supabase.from("app_settings").select("value").eq("key", "export_presets").maybeSingle(),
-      supabase
-        .from("trade_visits")
-        .select("id,project_id,contact_id,start_date,status")
-        .in("project_id", projectIds)
-        .is("deleted_at", null)
-        .neq("status", "declined"),
-      supabase
-        .from("board_tasks")
-        .select("id,project_id,contact_id,booking_date")
-        .in("project_id", projectIds)
-        .is("deleted_at", null)
-        .not("booking_date", "is", null),
-      loadItemScheduleRequirementData(supabase, projectIds),
-    ]);
-
-    const presets = resolveExportPresets(presetSetting?.value);
-
-    const orderingSources: WorksDateSource[] = [
-      ...((allVisits ?? []) as { id: string; project_id: string; contact_id: string | null; start_date: string }[]).map((v) => ({
-        source_id: v.id,
-        source_kind: "visit" as const,
-        project_id: v.project_id,
-        contact_id: v.contact_id,
-        start_date: v.start_date,
-      })),
-      ...((allBookedTasks ?? []) as { id: string; project_id: string; contact_id: string | null; booking_date: string | null }[])
-        .filter((t) => t.booking_date)
-        .map((t) => ({
-          source_id: t.id,
-          source_kind: "board_task_booking" as const,
-          project_id: t.project_id,
-          contact_id: t.contact_id,
-          start_date: t.booking_date as string,
-        })),
-    ];
-
-    const orderingContactIds = [...new Set(orderingSources.map((s) => s.contact_id).filter(Boolean))] as string[];
-    const { data: orderingContactRows } = orderingContactIds.length
-      ? await supabase.from("contacts").select("id,category").in("id", orderingContactIds).is("deleted_at", null)
-      : { data: [] as { id: string; category: string | null }[] };
-    const orderingContacts: OrderByContactInput[] = (orderingContactRows ?? []).map((c) => ({ id: c.id, category: c.category }));
-
-    const orderingResults = deriveOrderBy(
-      itemRows,
-      presets,
-      orderingContacts,
-      orderingSources,
-      now,
-      requirementData.orderByInputs
-    );
-    const dueOrOverdue = orderingResults.filter((r) => r.status === "due_soon" || r.status === "overdue");
-    const itemById = new Map(itemRows.map((i) => [i.id, i]));
-
-    const rollup = new Map<
-      string,
-      { project_id: string; preset_name: string; count: number; earliest_order_by: string; earliest_works_date: string; first_item_id: string }
-    >();
-    for (const r of dueOrOverdue) {
-      const item = itemById.get(r.item_id);
-      if (!item || !r.order_by || !r.works_date) continue;
-      const presetName = r.required_trade_role ?? r.matched_preset?.name ?? "Unmapped trade";
-      const key = `${item.project_id}::${presetName}`;
-      const existingGroup = rollup.get(key);
-      if (!existingGroup) {
-        rollup.set(key, {
-          project_id: item.project_id,
-          preset_name: presetName,
-          count: 1,
-          earliest_order_by: r.order_by,
-          earliest_works_date: r.works_date,
-          first_item_id: r.item_id,
-        });
-      } else {
-        existingGroup.count += 1;
-        if (r.order_by < existingGroup.earliest_order_by) existingGroup.earliest_order_by = r.order_by;
-        if (r.works_date < existingGroup.earliest_works_date) existingGroup.earliest_works_date = r.works_date;
-      }
-    }
-
-    candidates.push(...buildOrderingCandidates([...rollup.values()]));
-  }
+  candidates.push(...await loadReleasedBriefCandidates(supabase, now));
 
   // ---- 3. source: lead — nurture + stale_proposals only (per
   // BUILD-SPEC's own "nurture/stale entries"; follow_ups_due and

@@ -1,10 +1,9 @@
+import { loadReleasedOrderTiming } from "@/lib/released-order-timing";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getUserRole } from "@/lib/auth";
-import { resolveExportPresets } from "@/lib/export-presets";
-import { deriveOrderBy, missingLeadTimes, type OrderByContactInput, type OrderByItemInput, type WorksDateSource } from "@/lib/order-by";
+import { missingLeadTimes } from "@/lib/order-by";
 import type { OrderingDueAttentionItem, ProjectAttentionResponse } from "@/types/order-by";
-import { loadItemScheduleRequirementData } from "@/lib/item-schedule-requirements-server";
 
 export const runtime = "nodejs";
 
@@ -54,82 +53,7 @@ export async function GET(
     );
   }
 
-  const [{ data: itemRows, error: itemsError }, { data: presetSetting }] = await Promise.all([
-    supabase
-      .from("items")
-      .select("id,project_id,item_code,name,category,lead_time_weeks,ordered_at,status,cost_scope")
-      .eq("project_id", projectId)
-      .is("deleted_at", null)
-      .is("ordered_at", null),
-    supabase.from("app_settings").select("value").eq("key", "export_presets").maybeSingle(),
-  ]);
-
-  if (itemsError) {
-    return NextResponse.json({ error: itemsError.message }, { status: 500 });
-  }
-
-  const itemRowsTyped = (itemRows ?? []) as (OrderByItemInput & { item_code: string; name: string })[];
-  const presets = resolveExportPresets(presetSetting?.value);
-
-  if (itemRowsTyped.length === 0) {
-    const body: ProjectAttentionResponse = {
-      ordering_due: [],
-      missing_lead_times: { count: 0, href: `/projects/${projectId}?tab=ffe` },
-    };
-    return NextResponse.json(body);
-  }
-
-  const [{ data: visitRows }, { data: taskRows }, requirementData] = await Promise.all([
-    supabase
-      .from("trade_visits")
-      .select("id,project_id,contact_id,start_date,status")
-      .eq("project_id", projectId)
-      .is("deleted_at", null)
-      .neq("status", "declined"),
-    supabase
-      .from("board_tasks")
-      .select("id,project_id,contact_id,booking_date")
-      .eq("project_id", projectId)
-      .is("deleted_at", null)
-      .not("booking_date", "is", null),
-    loadItemScheduleRequirementData(supabase, [projectId]),
-  ]);
-
-  const sources: WorksDateSource[] = [
-    ...((visitRows ?? []) as { id: string; project_id: string; contact_id: string | null; start_date: string }[]).map(
-      (v) => ({
-        source_id: v.id,
-        source_kind: "visit" as const,
-        project_id: v.project_id,
-        contact_id: v.contact_id,
-        start_date: v.start_date,
-      })
-    ),
-    ...((taskRows ?? []) as { id: string; project_id: string; contact_id: string | null; booking_date: string | null }[])
-      .filter((t) => t.booking_date)
-      .map((t) => ({
-        source_id: t.id,
-        source_kind: "board_task_booking" as const,
-        project_id: t.project_id,
-        contact_id: t.contact_id,
-        start_date: t.booking_date as string,
-      })),
-  ];
-
-  const contactIds = [...new Set(sources.map((s) => s.contact_id).filter(Boolean))] as string[];
-  const { data: contactRows } = contactIds.length
-    ? await supabase.from("contacts").select("id,category").in("id", contactIds).is("deleted_at", null)
-    : { data: [] as { id: string; category: string | null }[] };
-  const contacts: OrderByContactInput[] = (contactRows ?? []).map((c) => ({ id: c.id, category: c.category }));
-
-  const results = deriveOrderBy(
-    itemRowsTyped,
-    presets,
-    contacts,
-    sources,
-    new Date(),
-    requirementData.orderByInputs
-  );
+  const { items: itemRowsTyped, results } = await loadReleasedOrderTiming(supabase, projectId);
   const missing = missingLeadTimes(itemRowsTyped);
   const itemById = new Map(itemRowsTyped.map((i) => [i.id, i]));
 
