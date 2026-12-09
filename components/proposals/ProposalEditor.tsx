@@ -260,6 +260,11 @@ export function ProposalEditor({ proposalId }: { proposalId: string }) {
             Live preview →
           </a>
           {proposal.status === "draft" && (
+            dirty || saving
+              ? <button type="button" className={smallBtn} disabled={saving} onClick={save}>Save changes for PDF</button>
+              : <a href={`/api/proposals/${proposal.id}/design-fee-pdf`} target="_blank" rel="noopener noreferrer" className={smallBtn}>Preview design fee PDF →</a>
+          )}
+          {proposal.status === "draft" && (
             <button type="button" onClick={send} disabled={sending} className="bg-nearblack px-4 py-2 text-caption text-white hover:bg-charcoal disabled:opacity-50">
               {sending ? "Sending…" : "Send"}
             </button>
