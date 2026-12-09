@@ -29,6 +29,8 @@ import { TIMELINE_COUNCIL_CAVEAT } from "@/lib/proposal-templates";
 // minPresenceAhead so it never sits alone at the bottom of a page.
 // ============================================================
 
+const INTERNAL_TEMPLATE_NOTE = "NOTE: this legal wording is drafted from RESLU's existing signed service contract template. Phillip should have a solicitor review this merged proposal-and-terms template once before it is relied on as a binding contract.";
+
 const CORMORANT_PATH = path.join(process.cwd(), "public/fonts/CormorantGaramond.ttf");
 
 let fontsRegistered = false;
@@ -289,6 +291,7 @@ export function ProposalPdf({ proposal, residence, address, clientName, coverDat
   const content = proposal.content;
   const sig = proposal.signature;
   const construction = content.kind === "construction";
+  const designDraft = !construction && proposal.status === "draft";
   const fixedPricePreview = clientSummary && construction && proposal.status === "draft" && !content.construction?.variation;
   const milestoneRows = fixedPricePreview ? (content.construction?.payments ?? []).slice(1).filter((row) => row.amount_inc > 0 && !/unallocated|to be agreed|to be confirmed|placeholder/i.test(row.label)) : [];
   const proposalLabel = construction ? (content.construction?.variation ? "Construction Variation" : "Construction Proposal") : "Design Proposal";
@@ -299,10 +302,10 @@ export function ProposalPdf({ proposal, residence, address, clientName, coverDat
       <Page size="A4" style={styles.cover}>
         <View>
           {/* eslint-disable-next-line jsx-a11y/alt-text */}
-          <Image src={construction && fs.existsSync(LOGO_WHITE) ? LOGO_WHITE : LOGO_BLACK} style={styles.coverLogo} />
+          <Image src={(construction || designDraft) && fs.existsSync(LOGO_WHITE) ? LOGO_WHITE : LOGO_BLACK} style={styles.coverLogo} />
         </View>
         <View>
-          <Text style={styles.coverEyebrow}>{proposalLabel}</Text>
+          <Text style={styles.coverEyebrow}>{designDraft ? `Draft · ${proposalLabel}` : proposalLabel}</Text>
           <Text style={{ ...styles.coverTitle, fontFamily: displayFontFamily }}>
             {clientName} | {proposalLabel.toUpperCase()}
           </Text>
@@ -316,15 +319,15 @@ export function ProposalPdf({ proposal, residence, address, clientName, coverDat
       {/* Body */}
       <Page size="A4" style={styles.page} wrap>
         <View style={styles.headerBand} fixed>
-          <Text style={construction ? { ...styles.headerTitle, maxWidth: "60%" } : styles.headerTitle}>
+          <Text style={construction || designDraft ? { ...styles.headerTitle, maxWidth: "60%" } : styles.headerTitle}>
             {construction ? "Construction Proposal" : "Architectural Design Services Proposal"}{address ? ` | ${address}` : ""}
           </Text>
-          <Text style={construction ? { ...styles.headerMeta, maxWidth: "35%", textAlign: "right" } : styles.headerMeta}>RESLU · {residence}</Text>
+          <Text style={construction || designDraft ? { ...styles.headerMeta, maxWidth: "35%", textAlign: "right" } : styles.headerMeta}>RESLU · {residence}</Text>
         </View>
 
 
         {/* Letter */}
-        {!construction && <Text style={styles.sectionHeading} minPresenceAhead={32}>
+        {!construction && !designDraft && <Text style={styles.sectionHeading} minPresenceAhead={32}>
           Letter
         </Text>}
         {splitParagraphs(content.letter).map((p, i) => (
@@ -362,15 +365,21 @@ export function ProposalPdf({ proposal, residence, address, clientName, coverDat
         ))}
 
         {/* Scope */}
-        <Text style={styles.sectionHeading} minPresenceAhead={32}>
+        <Text break={designDraft} style={styles.sectionHeading} minPresenceAhead={32}>
           {construction ? "Construction Scope" : "Scope of Design Services"}
         </Text>
-        {content.scope_sections.map((section, si) => (
+        {content.scope_sections.map((section, si) => {
+          const introduction = (
+            <>
+              <Text style={{ ...styles.subHeading, fontFamily: displayFontFamily }} minPresenceAhead={24}>
+                {section.title}
+              </Text>
+              {section.intro ? <Text style={styles.paragraph}>{section.intro}</Text> : null}
+            </>
+          );
+          return (
           <View key={si}>
-            <Text style={{ ...styles.subHeading, fontFamily: displayFontFamily }} minPresenceAhead={24}>
-              {section.title}
-            </Text>
-            {section.intro ? <Text style={styles.paragraph}>{section.intro}</Text> : null}
+            {designDraft ? <View wrap={false}>{introduction}</View> : introduction}
             {section.bullets.map((b, bi) => (
               <View key={bi} style={styles.bulletRow} wrap={false}>
                 <Text style={styles.bulletMark}>—</Text>
@@ -389,10 +398,11 @@ export function ProposalPdf({ proposal, residence, address, clientName, coverDat
               </>
             ) : null}
           </View>
-        ))}
+          );
+        })}
 
         {/* Design fee */}
-        <Text style={styles.sectionHeading} minPresenceAhead={32}>
+        <Text break={designDraft} style={styles.sectionHeading} minPresenceAhead={32}>
           {construction ? "Payment Breakdown" : "Design Fee"}
         </Text>
         {!content.construction?.summary_pricing && content.fees.stages.map((stage, sti) => (
@@ -492,7 +502,7 @@ export function ProposalPdf({ proposal, residence, address, clientName, coverDat
         <Text style={styles.sectionHeading} minPresenceAhead={32}>
           Terms
         </Text>
-        {splitTermsParagraphs(content.terms_md).map((p, pi) =>
+        {splitTermsParagraphs(content.terms_md).filter(p => !designDraft || p.text !== INTERNAL_TEMPLATE_NOTE).map((p, pi) =>
           p.heading ? (
             <Text key={pi} style={styles.termsHeading} minPresenceAhead={20}>
               {p.text}
@@ -512,7 +522,7 @@ export function ProposalPdf({ proposal, residence, address, clientName, coverDat
       </Page>
 
       {/* Signature page */}
-      {!construction && <Page size="A4" style={styles.sigPage}>
+      {!construction && !designDraft && <Page size="A4" style={styles.sigPage}>
         <Text style={styles.sigEyebrow}>Acceptance &amp; Signature</Text>
         <Text style={{ ...styles.sigTitle, fontFamily: displayFontFamily }}>
           Both parties agree to the terms set out in this proposal.
