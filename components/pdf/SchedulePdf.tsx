@@ -341,6 +341,7 @@ interface Props {
   generatedAt: string; // formatted date, passed in (server)
   revisionLabel?: string; // e.g. "T3" — optional, matches the mock's header
   grouping?: 'room' | 'type';
+  coverLogo?: string;
   scheduleSubtitle?: string; // e.g. "Wet Area Works" — optional phase label
 }
 
@@ -435,6 +436,7 @@ export function SchedulePdf({
   categories,
   generatedAt,
   revisionLabel,
+  coverLogo,
   scheduleSubtitle,
   grouping='type',
 }: Props) {
@@ -470,7 +472,7 @@ export function SchedulePdf({
           white logo, but the spec picks cream+black as the default). */}
       <Page size="A4" style={styles.cover}>
         {/* eslint-disable-next-line jsx-a11y/alt-text */}
-        <Image src={LOGO_BLACK} style={styles.coverLogo} />
+        <Image src={coverLogo ?? LOGO_BLACK} style={coverLogo ? { width: 160, height: 96, objectFit: "contain", objectPosition: "left center" } : styles.coverLogo} />
         <View>
           <Text style={{ ...styles.coverTitle, fontFamily: displayFontFamily }}>
             {project.name}

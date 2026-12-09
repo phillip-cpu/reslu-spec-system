@@ -19,6 +19,8 @@ const itemFields='id,item_code,name,category,description,supplier,brand,quantity
 export async function renderBuilderScheduleExport(db:SupabaseClient,id:string,params:URLSearchParams) {
  const {data:project,error:projectError}=await db.from('projects').select('id,name,client_name,address,job_number,builder_id,settings').eq('id',id).is('deleted_at',null).single();
  if(projectError||!project?.builder_id)return NextResponse.json({error:'Builder project not found'},{status:404});
+ const {data:logo,error:logoError}=await db.from('builder_cover_logos').select('image').eq('builder_id',project.builder_id).maybeSingle();
+ if(logoError)return NextResponse.json({error:'Could not load builder cover logo'},{status:500});
  const scope=params.get('scope')??'shared';const grouping=params.get('grouping')??'room';
  if(!['all','shared',...projectLots(project.settings).map(l=>l.key)].includes(scope)||!['room','type'].includes(grouping))return NextResponse.json({error:'Invalid schedule view'},{status:400});
  let candidates=projectCandidates(project.settings);
@@ -80,7 +82,7 @@ export async function renderBuilderScheduleExport(db:SupabaseClient,id:string,pa
   }
  }
  try{
-  const buffer=await renderToBuffer(SchedulePdf({project,items:pdfItems,categories:(categoryResult.data??[]) as Category[],generatedAt:new Date().toLocaleDateString('en-AU'),grouping:grouping as 'room'|'type',scheduleSubtitle:`${scope==='all'?'All selections':scope==='shared'?'Shared selections':projectLots(project.settings).find(l=>l.key===scope)?.label} · Proposed quantities are preliminary; excluded from totals and orders`}));
+  const buffer=await renderToBuffer(SchedulePdf({coverLogo:logo?.image,project,items:pdfItems,categories:(categoryResult.data??[]) as Category[],generatedAt:new Date().toLocaleDateString('en-AU'),grouping:grouping as 'room'|'type',scheduleSubtitle:`${scope==='all'?'All selections':scope==='shared'?'Shared selections':projectLots(project.settings).find(l=>l.key===scope)?.label} · Proposed quantities are preliminary; excluded from totals and orders`}));
   const bytes=includeDocs?await buildDocBundle(db,new Uint8Array(buffer),bundleDocs):new Uint8Array(buffer);
   const filename=`${project.name.replace(/[^a-z0-9]+/gi,'-')}-${scope}-${includeDocs?'Print-Bundle':'Schedule'}.pdf`;
   return new NextResponse(new Uint8Array(bytes),{headers:{'Content-Type':'application/pdf','Content-Disposition':`inline; filename="${filename}"`,'Cache-Control':'no-store'}});
