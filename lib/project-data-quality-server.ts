@@ -1,11 +1,5 @@
+import { loadReleasedOrderTiming } from "@/lib/released-order-timing";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { resolveExportPresets } from "@/lib/export-presets";
-import {
-  deriveOrderBy,
-  type OrderByContactInput,
-  type OrderByItemInput,
-  type WorksDateSource,
-} from "@/lib/order-by";
 import { deriveProjectDataQuality } from "@/lib/project-data-quality";
 import type {
   DataQualityColumnInput,
@@ -14,7 +8,6 @@ import type {
   DataQualityVisitInput,
   ProjectDataQualityResponse,
 } from "@/types/data-quality";
-import { loadItemScheduleRequirementData } from "@/lib/item-schedule-requirements-server";
 
 export function adelaideDateKey(now = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-AU", {
@@ -39,7 +32,7 @@ export async function loadProjectDataQuality(
   projectId: string,
   now = new Date()
 ): Promise<ProjectDataQualityResponse> {
-  const [itemsResult, columnsResult, tasksResult, visitsResult, presetResult, requirementData] =
+  const [itemsResult, columnsResult, tasksResult, visitsResult, timing] =
     await Promise.all([
       supabase
         .from("items")
@@ -61,16 +54,14 @@ export async function loadProjectDataQuality(
         .select("id,project_id,status,start_date,end_date,contact_id")
         .eq("project_id", projectId)
         .is("deleted_at", null),
-      supabase.from("app_settings").select("value").eq("key", "export_presets").maybeSingle(),
-      loadItemScheduleRequirementData(supabase, [projectId]),
+      loadReleasedOrderTiming(supabase, projectId, now),
     ]);
 
   const queryError =
     itemsResult.error ??
     columnsResult.error ??
     tasksResult.error ??
-    visitsResult.error ??
-    presetResult.error;
+    visitsResult.error;
   if (queryError) throw new Error(queryError.message);
 
   const items = (itemsResult.data ?? []) as DataQualityItemInput[];
@@ -87,58 +78,8 @@ export async function loadProjectDataQuality(
     DataQualityVisitInput & { project_id: string; contact_id: string | null }
   >;
 
-  const sources: WorksDateSource[] = [
-    ...visitRows
-      .filter((visit) => visit.status !== "declined")
-      .map((visit) => ({
-        source_id: visit.id,
-        source_kind: "visit" as const,
-        project_id: visit.project_id,
-        contact_id: visit.contact_id,
-        start_date: visit.start_date,
-      })),
-    ...taskRows
-      .filter((task) => Boolean(task.booking_date))
-      .map((task) => ({
-        source_id: task.id,
-        source_kind: "board_task_booking" as const,
-        project_id: task.project_id,
-        contact_id: task.contact_id,
-        start_date: task.booking_date as string,
-      })),
-  ];
-
-  const contactIds = [
-    ...new Set(sources.map((source) => source.contact_id).filter(Boolean)),
-  ] as string[];
-  const { data: contactRows, error: contactsError } = contactIds.length
-    ? await supabase
-        .from("contacts")
-        .select("id,category")
-        .in("id", contactIds)
-        .is("deleted_at", null)
-    : { data: [] as OrderByContactInput[], error: null };
-  if (contactsError) throw new Error(contactsError.message);
-
   const today = adelaideDateKey(now);
-  const orderItems: OrderByItemInput[] = items.map((item) => ({
-    id: item.id,
-    project_id: projectId,
-    category: item.category,
-    lead_time_weeks: item.lead_time_weeks,
-    ordered_at: item.ordered_at,
-    status: item.status,
-    cost_scope: item.cost_scope,
-  }));
-  const presets = resolveExportPresets(presetResult.data?.value);
-  const orderBy = deriveOrderBy(
-    orderItems,
-    presets,
-    (contactRows ?? []) as OrderByContactInput[],
-    sources,
-    new Date(`${today}T12:00:00Z`),
-    requirementData.orderByInputs
-  ).map((row) => ({
+  const orderBy = timing.results.map((row) => ({
     item_id: row.item_id,
     status: row.status,
     order_by: row.order_by,

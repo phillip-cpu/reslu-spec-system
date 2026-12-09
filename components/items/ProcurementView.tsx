@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { ProcurementReleasePanel } from "./ProcurementReleasePanel";
 import clsx from "clsx";
 import type { Category, Item, ItemStatus, MeasurementWithGroup } from "@/types";
 import type { OrderByResponse, OrderByRow } from "@/types/order-by";
@@ -610,6 +611,8 @@ export function ProcurementView({
 
   return (
     <div className="space-y-6">
+      {isAdmin && <ProcurementReleasePanel key={projectId} projectId={projectId} items={items}
+        releasedIds={new Set(orderByRowById.keys())} refresh={onProcurementTimingChange} />}
       {/* Totals panel */}
       <div className="grid grid-cols-2 gap-px border border-[#dcd6cc] bg-[#dcd6cc] md:grid-cols-4">
         <Stat label="Quote subtotal (ex-GST)" value={money(totals.sell)} />

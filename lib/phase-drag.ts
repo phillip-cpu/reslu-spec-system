@@ -107,21 +107,10 @@ export function applyDrag(
     };
   }
 
-  // "resize-start"/"resize-end": durationDays is inclusive whole days
-  // between the two dates (daysBetween's raw diff, e.g. 4 days between
-  // Jan 1 and Jan 5) — clamped to `durationDays - 1` so the edge being
-  // dragged can never cross past 1 day short of the OTHER edge,
-  // enforcing the spec's "min duration 1 day".
+  // Both endpoints are inclusive, so equal dates represent a one-day phase.
+  const span = daysBetween(original.start_date, original.end_date);
   if (mode === "resize-start") {
-    const durationDays = daysBetween(original.start_date, original.end_date);
-    const maxDelta = durationDays - 1; // start can move right at most to end_date - 1 day (min 1-day duration)
-    const clamped = Math.min(deltaDays, maxDelta);
-    return { start_date: addDays(original.start_date, clamped), end_date: original.end_date };
+    return { start_date: addDays(original.start_date, Math.min(deltaDays, span)), end_date: original.end_date };
   }
-
-  // resize-end
-  const durationDays = daysBetween(original.start_date, original.end_date);
-  const minDelta = -(durationDays - 1); // end can move left at most to start_date + 1 day (min 1-day duration)
-  const clamped = Math.max(deltaDays, minDelta);
-  return { start_date: original.start_date, end_date: addDays(original.end_date, clamped) };
+  return { start_date: original.start_date, end_date: addDays(original.end_date, Math.max(deltaDays, -span)) };
 }

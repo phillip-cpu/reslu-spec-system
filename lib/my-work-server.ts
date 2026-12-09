@@ -1,18 +1,17 @@
+import { loadReleasedOrderTiming } from "@/lib/released-order-timing";
 import { loadBrief, briefAlertItem } from "@/lib/my-work-brief";
 import { adelaideNowParts } from "@/lib/time-format";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isClosedJobReminder, loadClosedJobIndex } from "@/lib/closed-job-reminders";
 import { groupMyWorkItems } from "@/lib/my-work";
 import { computeInsuranceStatus } from "@/lib/insurance";
-import { resolveExportPresets } from "@/lib/export-presets";
-import { deriveOrderBy, formatOrderByWorksDate, missingLeadTimes, type OrderByContactInput, type OrderByItemInput, type WorksDateSource } from "@/lib/order-by";
+import { formatOrderByWorksDate, missingLeadTimes } from "@/lib/order-by";
 import { isDoneColumnName } from "@/lib/board-constants";
 import { FALLBACK_CPD_DEFAULTS, computeCpdYearWindow, formatPoints, isBehindPace, sumPoints } from "@/lib/cpd";
 import { savedProposalFollowupDate, suppressProposalFollowupForLeadStage } from "@/lib/proposal-followups";
 import { quoteRequestFollowup } from "@/lib/supplier-quotes";
 import type { CpdDefaults } from "@/types/cpd";
 import type { MyWorkItem, MyWorkResponse } from "@/types/phase-12a-b";
-import { loadItemScheduleRequirementData } from "@/lib/item-schedule-requirements-server";
 
 
 /** Board cockpit round — "DD/MM" formatting for the My Work board_task title suffix (see source #1 below). Deliberately NOT locale-formatted (no Intl/toLocaleDateString) — a fixed DD/MM matches this codebase's other short inline date renderings (e.g. GanttChart.tsx's formatShortDate-style helpers) and avoids any timezone-shift surprise for a date-only (yyyy-mm-dd) column. */
@@ -379,102 +378,10 @@ export async function loadMyWork(supabase: SupabaseClient, { userId, role }: { u
     }
   }
 
-  // ---- 9. Order-by engine — ordering_due rollup (admin only) ----
-  // BUILD-SPEC.md "Order-by engine" item 3: "My Work rollup line per
-  // project ('Order 4 items for Carpentry — works 21 Jul', links to
-  // P&P filtered)". Admin-only — this surfaces P&P/procurement data
-  // (lead_time_weeks, order_by), same gating as source #2's lead
-  // follow-ups: an identical `if (isAdmin) { ... }` block, not a new
-  // gating mechanism.
-  //
-  // One line PER (project, matched preset name) pair with at least one
-  // due_soon/overdue item — e.g. two projects each needing Carpentry
-  // orders produce two separate lines (each with its own project chip
-  // and deep link), and one project needing both Carpentry and
-  // Plumbing orders produces two lines for that one project. `due` is
-  // the line's own order_by date (the earliest one among its grouped
-  // items, so the bucket reflects the most urgent item in that group);
-  // the title's "works <date>" suffix uses the EARLIEST matching works
-  // date across the group for the same reason. This mirrors board_task
-  // source #1's "works <DD/MM>" suffix formatting via
-  // lib/order-by.ts's formatOrderByWorksDate() (identical DD/MM, no
-  // locale formatting — same fixed short-date convention this file's
-  // own formatWorksDate() already established for booking_date).
+  // Purchasing reminders require a current release and an explicit work link.
   if (isAdmin) {
-    const { data: unorderedItems } = await supabase
-      .from("items")
-      .select("id,project_id,category,lead_time_weeks,ordered_at,status,cost_scope")
-      .is("deleted_at", null)
-      .is("ordered_at", null);
-
-    const itemRows = (unorderedItems ?? []) as OrderByItemInput[];
-
+    const { items: itemRows, results: orderingResults } = await loadReleasedOrderTiming(supabase);
     if (itemRows.length > 0) {
-      const projectIdsForOrdering = [...new Set(itemRows.map((i) => i.project_id))];
-
-      const [{ data: presetSetting }, { data: allVisits }, { data: allBookedTasks }, requirementData] = await Promise.all([
-        supabase.from("app_settings").select("value").eq("key", "export_presets").maybeSingle(),
-        supabase
-          .from("trade_visits")
-          .select("id,project_id,contact_id,start_date,status")
-          .in("project_id", projectIdsForOrdering)
-          .is("deleted_at", null)
-          .neq("status", "declined"),
-        supabase
-          .from("board_tasks")
-          .select("id,project_id,contact_id,booking_date")
-          .in("project_id", projectIdsForOrdering)
-          .is("deleted_at", null)
-          .not("booking_date", "is", null),
-        loadItemScheduleRequirementData(supabase, projectIdsForOrdering),
-      ]);
-
-      const presets = resolveExportPresets(presetSetting?.value);
-
-      const orderingSources: WorksDateSource[] = [
-        ...((allVisits ?? []) as { id: string; project_id: string; contact_id: string | null; start_date: string }[]).map(
-          (v) => ({
-            source_id: v.id,
-            source_kind: "visit" as const,
-            project_id: v.project_id,
-            contact_id: v.contact_id,
-            start_date: v.start_date,
-          })
-        ),
-        ...(
-          (allBookedTasks ?? []) as { id: string; project_id: string; contact_id: string | null; booking_date: string | null }[]
-        )
-          .filter((t) => t.booking_date)
-          .map((t) => ({
-            source_id: t.id,
-            source_kind: "board_task_booking" as const,
-            project_id: t.project_id,
-            contact_id: t.contact_id,
-            start_date: t.booking_date as string,
-          })),
-      ];
-
-      const orderingContactIds = [...new Set(orderingSources.map((s) => s.contact_id).filter(Boolean))] as string[];
-      const { data: orderingContactRows } = orderingContactIds.length
-        ? await supabase
-            .from("contacts")
-            .select("id,category")
-            .in("id", orderingContactIds)
-            .is("deleted_at", null)
-        : { data: [] as { id: string; category: string | null }[] };
-      const orderingContacts: OrderByContactInput[] = (orderingContactRows ?? []).map((c) => ({
-        id: c.id,
-        category: c.category,
-      }));
-
-      const orderingResults = deriveOrderBy(
-        itemRows,
-        presets,
-        orderingContacts,
-        orderingSources,
-        new Date(),
-        requirementData.orderByInputs
-      );
       const dueOrOverdue = orderingResults.filter((r) => r.status === "due_soon" || r.status === "overdue");
 
       if (dueOrOverdue.length > 0) {

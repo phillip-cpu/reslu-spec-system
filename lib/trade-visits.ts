@@ -1,3 +1,4 @@
+import { adelaideDateOnly } from "./morning-brief.ts";
 // ============================================================
 // RESLU Spec System — Trade visits & Timeline v2 shared domain logic
 // (Phase 11A). Pure, dependency-free helpers — no Supabase/Next
@@ -179,7 +180,7 @@ function parseDateOnly(s: string): Date {
 }
 
 function todayUtcMidnight(now: Date): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  return parseDateOnly(adelaideDateOnly(now));
 }
 
 /** Whole days between `now` (UTC midnight) and a date-only string (positive = future). */
