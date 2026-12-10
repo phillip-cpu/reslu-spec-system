@@ -53,8 +53,8 @@ export function EstimateWorkspace({ projectId, initialView = "estimate" }: Props
   const [notInitialised, setNotInitialised] = useState(false);
   const [quoteLaunch, setQuoteLaunch] = useState<SupplierQuoteLaunchOptions>({});
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     setError(null);
     try {
       const [estimateRes, variationsRes, measurementsRes] = await Promise.all([
@@ -397,7 +397,7 @@ export function EstimateWorkspace({ projectId, initialView = "estimate" }: Props
           estimate={estimate}
           notInitialised={notInitialised}
           onInitialise={initialiseFromTemplate}
-          onReload={loadAll}
+          onReload={() => loadAll(false)}
           onLineAdded={addLineLocal}
           onLineChanged={patchLineLocal}
           onLineRemoved={removeLineLocal}

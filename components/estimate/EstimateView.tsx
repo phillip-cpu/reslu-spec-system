@@ -13,6 +13,7 @@ import {
   lineProfitLoss,
 } from "@/lib/estimate";
 import { formatMoney } from "./EstimateWorkspace";
+import { sectionProductGroups } from "@/lib/estimate-section-products";
 import { EstimateProducts } from "./EstimateProducts";
 import { ItemLinkPicker } from "./ItemLinkPicker";
 import { MeasurementLinkPicker } from "./MeasurementLinkPicker";
@@ -120,6 +121,7 @@ export function EstimateView({
 
   if (!estimate) return null;
 
+  const productGroups = !revision && estimate.ffe_items ? sectionProductGroups(estimate) : null;
   const markupPercentDisplay =
     markupDraft !== null ? markupDraft : String(Math.round(estimate.markup_pct * 10000) / 100);
 
@@ -415,8 +417,10 @@ export function EstimateView({
       </div>
 
       {/* Sections */}
-      {estimate.sections.map((section) => (
-        <section key={section.id} className="border border-[#dcd6cc]">
+      {estimate.sections.map((section) => {
+        const group = productGroups?.sections.get(section.id);
+        return (
+        <section key={section.id} aria-label={section.name} className="border border-[#dcd6cc]">
           <div className="flex flex-wrap items-center justify-between gap-3 bg-cream px-4 py-3">
             <div className="flex items-center gap-3">
               <button
@@ -440,7 +444,12 @@ export function EstimateView({
                 <span className="text-caption text-sand" role="status">Saving order…</span>
               )}
               <span className="text-body text-nearblack">
-                Budget {formatMoney(section.rollup.costExGst)}
+                {group ? <>Cost {formatMoney(group.cost)} · Section selling subtotal {formatMoney(group.selling)} ex GST
+                  {group.items.length > 0 && ` · ${group.items.length} products`}
+                  {group.missingTradeCosts > 0 && ` · ${group.missingTradeCosts} missing trade costs`}
+                  {group.unpriced > 0 && ` · ${group.unpriced} unpriced supply`}
+                  {group.unresolvedLinks > 0 && ` · Review ${group.unresolvedLinks} possible duplicate charges`}
+                </> : <>Budget {formatMoney(section.rollup.costExGst)}</>}
               </span>
               {section.rollup.variance !== null && (
                 <span
@@ -473,6 +482,11 @@ export function EstimateView({
 
           {expanded.has(section.id) && (
             <div className="overflow-x-auto">
+              {group && <div className="flex flex-wrap gap-4 border-b border-sand px-4 py-2 text-body">
+                <span>Labour and trade packages {formatMoney(section.rollup.quotedExGst)} ex GST</span>
+                <span>Direct product supply {formatMoney(group.productSelling)} ex GST</span>
+                {group.unpriced > 0 && <span>Partial subtotal · awaiting product prices</span>}
+              </div>}
               <table className="w-full min-w-[1000px] border-collapse">
                 <thead>
                   <tr className="border-b border-[#dcd6cc] text-left">
@@ -574,15 +588,17 @@ export function EstimateView({
               </table>
             </div>
           )}
+          {expanded.has(section.id) && productGroups && group && <EstimateProducts estimate={estimate}
+            groups={productGroups} section={section} items={group.items} onReload={onReload}/>}
         </section>
-      ))}
+      );})}
 
       {/* FF&E — from schedule (Week 6, additive). Computed from the spec
           register's items, not cost lines — schedule items are never
           duplicated as cost lines (BUILD-SPEC.md "Estimate ↔ Schedule
           integration"). Sits between the trade sections and the
           "Add section" affordance, per the build brief. */}
-      {revision || !estimate.ffe_items ? <FfeBlock ffe={estimate.ffe} /> : <EstimateProducts estimate={estimate} onReload={onReload} />}
+      {!productGroups ? <FfeBlock ffe={estimate.ffe} /> : <EstimateProducts estimate={estimate} groups={productGroups} items={productGroups.unassigned} onReload={onReload} />}
       {!revision && !estimate.sections.length && <button onClick={onInitialise} className="underline">Add standard trade sections</button>}
 
       {/* Add section */}
