@@ -47,7 +47,7 @@ export async function buildLiveSnapshot(
       .is("deleted_at", null),
     supabase
       .from("items")
-      .select("id,item_code,name,supplier,estimate_package_id,category,quantity,price_trade,price_rrp,markup_pct,estimate_basis,cost_scope,lead_time_weeks,ordered_at,measurement_id,wastage_pct,coverage_per_unit")
+      .select("id,item_code,name,supplier,estimate_package_id,estimate_section_id,category,quantity,price_trade,price_rrp,markup_pct,estimate_basis,cost_scope,lead_time_weeks,ordered_at,measurement_id,wastage_pct,coverage_per_unit")
       .eq("project_id", projectId)
       .is("deleted_at", null),
     supabase

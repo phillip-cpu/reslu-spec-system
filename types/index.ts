@@ -473,6 +473,7 @@ export interface EstimateTemplateLine {
 }
 
 export interface CostSection {
+  estimate_categories?: string[] | null;
   id: string;
   project_id: string;
   name: string;
@@ -671,6 +672,7 @@ export interface WholeJobSummary {
 
 /** GET /api/projects/[id]/estimate response — sections+lines plus the whole-job rollup. */
 export type EstimateProduct = import("../lib/estimate").FfeItemInput & {
+  estimate_section_id?: string | null;
   name: string; item_code: string; supplier: string | null; estimate_package_id: string | null;
 };
 

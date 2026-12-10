@@ -95,6 +95,7 @@ const EDITABLE_FIELDS = new Set([
   "cost_scope",
   "estimate_basis",
   "estimate_package_id",
+  "estimate_section_id",
   "unit",
   "location",
   "application_note",
@@ -144,7 +145,7 @@ const EDITABLE_FIELDS = new Set([
  * price, not the negotiated trade cost (same distinction the library
  * API draws).
  */
-const FINANCIAL_FIELDS = new Set(["estimate_basis", "estimate_package_id", "price_trade", "markup_pct", "trade_price_received_at"]);
+const FINANCIAL_FIELDS = new Set(["estimate_section_id", "estimate_basis", "estimate_package_id", "price_trade", "markup_pct", "trade_price_received_at"]);
 
 function stripFinancials<T extends Record<string, unknown>>(item: T): T {
   const clone = { ...item };

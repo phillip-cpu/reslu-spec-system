@@ -1,0 +1,44 @@
+const {chromium}=require("playwright-core");
+const assert=require("node:assert/strict");
+const path=require("node:path");
+const {pathToFileURL}=require("node:url");
+(async()=>{
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH || "/usr/bin/chromium"});
+try{
+ const page=await browser.newPage({viewport:{width:1440,height:1100}});
+ page.setDefaultTimeout(5000);
+ const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error(e.message)});
+ await page.route(/^https?:/,route=>route.abort());
+ await page.goto(pathToFileURL(path.resolve(process.argv[2])).href);
+ const heading=page.getByText("Whole job total — inc GST",{exact:true});
+ await heading.waitFor();
+ const headline=()=>heading.locator("..").innerText();
+ const initial=await headline();
+ const section=name=>page.getByRole("region",{name,exact:true});
+ const open=async name=>{const button=section(name).getByRole("button",{name:"Expand",exact:true}).first();if(await button.count())await button.click();};
+ await open("Tiling");await open("Plumbing");
+ assert.match(await section("Tiling").innerText(),/1,380.00/);
+ assert.match(await section("Plumbing").innerText(),/880.00/);
+ assert.match(await section("Tiling").innerText(),/Awaiting price/);
+ await page.screenshot({path:process.argv[3],fullPage:true});
+ const mixer=page.locator("article").filter({hasText:"TW-DEMO"});
+ const select=mixer.getByLabel("Estimate section");
+ assert.match(await select.innerText(),/Plumbing · suggested/);
+ await select.selectOption("plumbing");
+ await section("Plumbing").getByText(/Section selling subtotal .1,010.00/).waitFor();
+ await open("Plumbing");assert.equal(await headline(),initial);
+ assert.match(await section("Plumbing").innerText(),/1,010.00/);
+ assert.equal(await mixer.count(),1);
+ await select.selectOption("tiling");await section("Tiling").getByText(/Section selling subtotal .1,510.00/).waitFor();await open("Tiling");
+ assert.equal(await headline(),initial);
+ assert.match(await section("Tiling").innerText(),/1,510.00/);
+ await select.selectOption("");await section("Tiling").getByText(/Section selling subtotal .1,380.00/).waitFor();await mixer.waitFor();
+ assert.equal(await headline(),initial);
+ await open("Plumbing");await section("Plumbing").getByText("Category suggestions",{exact:true}).click();
+ await section("Plumbing").getByLabel("Suggested category codes").fill("SW");
+ await section("Plumbing").getByRole("button",{name:"Save suggestions"}).click();await mixer.waitFor();
+ await mixer.getByLabel("Estimate section").getByRole("option",{name:"Plumbing",exact:true}).waitFor({state:"attached"});
+ assert.deepEqual(errors,[]);
+ console.log("PASS Tiling and Plumbing visible, unpriced flag, mutable suggestions, assign/move/clear/reload with exact headline",initial);
+}finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

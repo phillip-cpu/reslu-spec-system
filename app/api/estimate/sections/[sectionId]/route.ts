@@ -33,6 +33,14 @@ export async function PATCH(
   if (body?.sort !== undefined && Number.isFinite(Number(body.sort))) {
     update.sort = Number(body.sort);
   }
+  if (body?.estimate_categories !== undefined) {
+    const categories = body.estimate_categories;
+    if (categories !== null && (!Array.isArray(categories) || categories.length > 100 ||
+      categories.some(code => typeof code !== "string" || !/^[A-Z0-9]{1,12}$/.test(code)))) {
+      return NextResponse.json({error: "Invalid category codes"}, {status: 400});
+    }
+    update.estimate_categories = categories === null ? null : [...new Set(categories)];
+  }
   if (body?.forecast_phase_id !== undefined) {
     if (body.forecast_phase_id !== null && typeof body.forecast_phase_id !== "string") {
       return NextResponse.json(

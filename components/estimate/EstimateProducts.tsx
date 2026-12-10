@@ -2,13 +2,16 @@
 
 import { useState, type FormEvent } from "react";
 import type { CostLine, EstimateProduct, EstimateResponse } from "@/types";
-import { estimateProductAmounts, productGstById } from "@/lib/estimate";
+import { estimateProductAmounts } from "@/lib/estimate";
+
+import { suggestedCategories, type sectionProductGroups } from "@/lib/estimate-section-products";
 
 const currency = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" });
-type Props = { estimate: EstimateResponse; onReload: () => void };
+type Section = EstimateResponse["sections"][number];
+type Props = { estimate: EstimateResponse; items: EstimateProduct[]; groups: ReturnType<typeof sectionProductGroups>; section?: Section; onReload: () => void };
 
-function ProductRow({ item, lines, measurement, gst, onReload }: {
-  item: EstimateProduct; gst: number; lines: CostLine[]; measurement: {value: number} | null; onReload: () => void;
+function ProductRow({ item, sections, lines, measurement, gst, onReload }: {
+  item: EstimateProduct; sections: Section[]; gst: number; lines: CostLine[]; measurement: {value: number} | null; onReload: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -28,7 +31,7 @@ function ProductRow({ item, lines, measurement, gst, onReload }: {
       const response = await fetch(url, {method: "PATCH", headers: {"Content-Type":"application/json"}, body: JSON.stringify(payload)});
       if (!response.ok) throw new Error((await response.json()).error ?? "Save failed");
       setEditing(false);
-      onReload();
+      await onReload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Save failed");
     } finally {
@@ -58,6 +61,15 @@ function ProductRow({ item, lines, measurement, gst, onReload }: {
       <div><strong>{item.item_code} · {item.name}</strong><p className="text-caption">{item.supplier || "Supplier pending"} · {covered ? pkg?.description || "Package link pending" : "Direct purchase"} · {basis}</p></div>
       <button type="button" className="underline" onClick={() => setEditing(!editing)}>{editing ? "Close" : "Edit pricing"}</button>
     </div>
+    <label className="block text-caption">Estimate section{" "}
+      <select disabled={busy} value={item.estimate_section_id ?? ""}
+        onChange={event => void patch(`/api/items/${item.id}`, {estimate_section_id: event.target.value || null})}>
+        <option value="">Unassigned</option>
+        {sections.map(section => <option key={section.id} value={section.id}>
+          {section.name}{suggestedCategories(section).includes(item.category) ? " · suggested" : ""}
+        </option>)}
+      </select>
+    </label>
     <dl className="mt-2 grid grid-cols-3 gap-2 text-caption md:grid-cols-6">
       {Object.entries({Quantity:qty,"Unit cost":amount(bestPrice),Markup:(item.markup_pct ?? 0)+"%","Selling ex GST":amount(selling), GST:amount(selling === null ? null : gst), "Inc GST":amount(selling === null ? null : selling + gst)}).map(([label,value])=><div key={label}><dt className="text-charcoal/60">{label}</dt><dd>{value}</dd></div>)}
     </dl>
@@ -80,19 +92,40 @@ function ProductRow({ item, lines, measurement, gst, onReload }: {
   </article>;
 }
 
-export function EstimateProducts({estimate,onReload}:Props) {
-  const groups = new Map<string,EstimateProduct[]>();
-  for (const item of estimate.ffe_items ?? []) {
-    const group = groups.get(item.category) ?? [];
-    group.push(item);
-    groups.set(item.category,group);
+function CategorySuggestions({section, onReload}: {section: Section; onReload: () => void}) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(codes: string[] | null) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/estimate/sections/${section.id}`, {method: "PATCH",
+        headers: {"Content-Type":"application/json"}, body: JSON.stringify({estimate_categories:codes})});
+      if (!res.ok) throw new Error((await res.json()).error ?? "Could not save suggestions");
+      await onReload();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not save suggestions"); }
+    finally { setBusy(false); }
   }
-  const lines = estimate.sections.flatMap(section=>section.lines);
-  const measurements = new Map(estimate.measurements.map(row => [row.id, row]));
-  const taxes = productGstById(estimate.ffe_items ?? [], measurements, estimate.wholeJob.combinedGst - estimate.rollup.gst);
-  return <section className="border border-sand bg-white p-5"><h2 className="font-display text-section">Products &amp; FF&amp;E</h2>
-    {Array.from(groups).sort(([a],[b])=>a.localeCompare(b)).map(([category,items])=><div key={category}><h3 className="mt-5 font-semibold">{category} {estimate.ffe.categories.find(c=>c.category===category)?.category_name}</h3>
-      {items.sort((a,b)=>a.item_code.localeCompare(b.item_code)).map(item=><ProductRow key={item.id} item={item} lines={lines} gst={taxes.get(item.id) ?? 0} measurement={measurements.get(item.measurement_id ?? "") ?? null} onReload={onReload}/>)}</div>)}
-    {!groups.size && <p>No products on this schedule.</p>}
+  return <details className="mt-3 text-caption"><summary>Category suggestions</summary>
+    <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={event => {
+      event.preventDefault();
+      const codes = String(new FormData(event.currentTarget).get("codes") ?? "").trim().toUpperCase();
+      void save(codes ? codes.split(/[\s,]+/).filter(Boolean) : []);
+    }}>
+      <label>Suggested category codes <input name="codes" defaultValue={suggestedCategories(section).join(", ")} /></label>
+      <button disabled={busy} className="underline">Save suggestions</button>
+      <button type="button" disabled={busy} className="underline" onClick={() => void save(null)}>Restore defaults</button>
+    </form>{error && <p role="alert">{error}</p>}
+  </details>;
+}
+
+export function EstimateProducts({estimate, section, items, groups, onReload}: Props) {
+  return <section className="border border-sand bg-white p-5">
+    <h2 className="font-display text-section">{section ? "Product supply" : "Unassigned products & FF&E"}</h2>
+    {[...items].sort((a,b)=>a.item_code.localeCompare(b.item_code)).map(item =>
+      <ProductRow key={item.id} item={item} sections={estimate.sections} lines={groups.lines}
+        gst={groups.taxes.get(item.id) ?? 0} measurement={groups.measurements.get(item.measurement_id ?? "") ?? null}
+        onReload={onReload} />)}
+    {!items.length && <p>{section ? "No products assigned." : "No unassigned products."}</p>}
+    {section && <CategorySuggestions key={JSON.stringify(section.estimate_categories)} section={section} onReload={onReload}/>}
   </section>;
 }

@@ -91,7 +91,7 @@ export async function GET(
     supabase
       .from("items")
       .select(
-        "id, name, item_code, supplier, estimate_basis, estimate_package_id, category, quantity, price_trade, price_rrp, markup_pct, cost_scope, measurement_id, wastage_pct, coverage_per_unit"
+        "id, name, item_code, supplier, estimate_basis, estimate_package_id,estimate_section_id, category, quantity, price_trade, price_rrp, markup_pct, cost_scope, measurement_id, wastage_pct, coverage_per_unit"
       )
       .eq("project_id", projectId)
       .is("deleted_at", null),
